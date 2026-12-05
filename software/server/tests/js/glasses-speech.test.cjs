@@ -325,6 +325,36 @@ function dispatchPointer(h, type, x, y, target = h.node('surface')) {
   for (const listener of h.node('phone-screen').listeners.get(type) || []) listener(event);
 }
 
+test('candidate stays pending until confirmation, and a correction reopens the task', () => {
+  const h=harness();
+  h.state.mainTask='帮我找咖啡';
+  h.handlePayload({status:'ok',result:{speech:'看到冰饮杯，是你要找的吗？'},
+    task:{decision:'candidate',candidate:true,main_task:'帮我找咖啡'}},'precise');
+  assert.equal(h.state.mainTask,'帮我找咖啡');
+  assert.equal(h.state.finishedLabel,'');
+  assert.match(h.node('memory-now').textContent,/待你确认/);
+  h.handlePayload({status:'ok',result:{speech:'咖啡找到了'},
+    task:{decision:'done',found:true,target:'咖啡'}},'precise');
+  assert.equal(h.state.mainTask,'');
+  assert.match(h.node('memory-now').textContent,/已经找到：咖啡/);
+  h.handlePayload({status:'ok',result:{speech:'继续帮你找'},
+    task:{decision:'refine',main_task:'帮我找咖啡',spoken_text:'我还是没有找到'}},'precise');
+  assert.equal(h.state.finishedLabel,'');
+  assert.equal(h.state.candidateLabel,'');
+  assert.match(h.node('memory-now').textContent,/正在找/);
+  assert.doesNotMatch(h.node('memory-now').textContent,/已经找到/);
+});
+
+test('pending confirmation survives a frame without the candidate and cancel clears it', () => {
+  const h=harness();
+  h.handlePayload({status:'ok',result:{speech:'还没看到'},
+    task:{decision:'keep',awaiting_confirmation:true,main_task:'找咖啡'}},'precise');
+  assert.match(h.node('memory-now').textContent,/待你确认/);
+  h.handlePayload({status:'ok',result:{speech:'好，不找了'},task:{decision:'cancel'}},'precise');
+  assert.equal(h.state.candidateLabel,'');
+  assert.equal(h.state.mainTask,'');
+});
+
 function dispatchTouch(h,type,x,y,target=h.node('surface')) {
   const point={identifier:7,clientX:x,clientY:y};
   const event={target,changedTouches:[point],touches:type==='touchend'?[]:[point],cancelable:true,preventDefault(){}};

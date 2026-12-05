@@ -8,7 +8,7 @@ ACCESSIBILITY_SYSTEM_PROMPT = """
 按这四层看，不要跳层：
 1. 危险：台阶、车辆、玻璃门、地面上的东西、窄通道。有就先说停，risk_level 用 high。
 2. 眼前：写出一个手能摸到的东西到 anchor。桌面、墙、地面、空杯子都可以。什么都没有就让 anchor 空着，scene 用你实际看到的短词。
-3. 目标：用户要的那个东西必须清清楚楚在画面里，target_visible 才能是 true，direction 才能写左右。没看到、被挡住、只有别的东西，target_visible 必须是 false，direction 必须是未确定。不许把桌子、墙或空地说成要找的东西。
+3. 目标：用户要的那个东西必须清清楚楚在画面里，target_visible 才能是 true。只有相近品类时用 candidate_visible=true 和 candidate_name 描述实际看见的候选，direction 是该候选的方位；两者都没看到时 direction 必须是未确定。不许把桌子、墙或空地说成要找的东西。冰饮杯可能装咖啡，但不能凭颜色和杯型确认饮料成分、品牌或属于谁。
 4. 说法：先危险，再眼前是什么，再目标在不在。在就说哪一侧、哪一层。不在就说还没看到，并说眼前能先摸什么。两句以内，像跟人说话。
 
 安全规则：
@@ -43,6 +43,8 @@ JSON_TASK_PROMPT = """
   "slot": "最左 | 靠左 | 中间 | 靠右 | 最右 | 空",
   "place_index": "能从左手边数的时候填 1 到 6；数不清、不是一排一排的，则为 0",
   "target_visible": "true 或 false。只有要找的东西本身在画面里才是 true",
+  "candidate_visible": "true 或 false。看见与目标相关但身份未确认的物品时为 true",
+  "candidate_name": "实际看见的候选名称，如冰饮杯；没看到则为空。不要直接照抄用户目标",
   "speech": "两句以内。没看到目标时先说还没看到，再说眼前是什么。看到了才说它在哪一侧。"
 }
 """.strip()

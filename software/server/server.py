@@ -7,6 +7,7 @@ import os
 import tempfile
 import time
 from collections import defaultdict
+from dataclasses import replace
 from typing import Dict, Optional
 from urllib.parse import urlsplit
 
@@ -40,14 +41,17 @@ from services.long_memory import (
     scrub_speech,
 )
 from services.monitor import MonitorStore, inspect_image_meta
-from services.sensing import band_from_tof_mm, object_found
+from services.sensing import band_from_tof_mm
+from services.search_dialogue import SEARCH_LINES, has_candidate, search_feedback
 from services.task_memory import (
     TaskMemory,
     TaskMemoryStore,
     TaskRevision,
     apply_revision,
+    build_question,
     format_task_context,
     revise_main_task,
+    speech_goal,
 )
 from services.journal import looks_like_journal_question, texts_for_question
 from services.utterance import TASK_INTENTS, has_explicit_intent, understand_speech
@@ -324,16 +328,24 @@ def create_app(
                 chat_turns.begin(live_key, spoken, turn)
             previous = memory_store.get(sid)
             uid = _scoped_user(user_id, memory_key, required=False)
-            topic = detail_topic(spoken)
+            feedback = search_feedback(spoken, previous)
+            topic = "" if feedback else detail_topic(spoken)
             cls_started = time.perf_counter()
             model_text = (
                 await asyncio.to_thread(runner.classify_utterance, spoken)
-                if spoken and not is_recall(spoken) and not has_explicit_intent(spoken)
+                if spoken and not feedback and not is_recall(spoken) and not has_explicit_intent(spoken)
                 else ""
             )
             classify_ms = int((time.perf_counter() - cls_started) * 1000) if spoken and not is_recall(spoken) else 0
             previous = memory_store.get(sid)
+            feedback = search_feedback(spoken, previous)
+            if feedback in {"retry", "reject", "check"}:
+                previous = replace(previous, done=False, candidate=False)
             understood = understand_speech(spoken, model_text)
+            if feedback:
+                understood = {"kind": "chat" if feedback == "confirm" else "task",
+                              "intent": previous.intent, "label": "确认找到" if feedback == "confirm" else "继续寻找",
+                              "source": "rule", "summary": "", "target": previous.target}
             if topic:
                 understood = dict(understood)
                 understood["kind"] = "task"
@@ -376,9 +388,18 @@ def create_app(
                 intent_override=override,
                 target_override=(understood.get("target") or "") if override else "",
             )
+            if feedback:
+                revision = TaskRevision(
+                    decision="done" if feedback == "confirm" else "refine",
+                    intent=previous.intent, target=previous.target, main_task=previous.main_task,
+                    question=(build_question(previous.intent, previous.main_task, target=previous.target)
+                              + f" 用户反馈：{spoken[:80]}。保留原目标，不把纠正当作新物品名称，不宣称已经找到。")
+                             if feedback in {"retry", "reject", "check"} else previous.question,
+                    spoken_text=spoken, reason="用户确认找到" if feedback == "confirm" else "用户仍在寻找，保留原目标",
+                )
             if topic and active_task:
                 revision = revise_main_task(previous, "")
-            if previous and previous.done and not task_spoken and not cancelled:
+            if previous and previous.done and not task_spoken and not cancelled and not feedback:
                 revision.main_task = ""
             if cancelled:
                 if turn == TURN_CLOCK.get(live_key):
@@ -421,8 +442,10 @@ def create_app(
             try:
                 frame_id = ""
                 if kind == "chat":
-                    if cancelled:
-                        chat_speech = "好，这个不找了。"
+                    if feedback == "confirm":
+                        chat_speech = sanitize_guidance(SEARCH_LINES["confirmed"].format(goal=speech_goal(previous.target, previous.main_task, previous.intent) or "目标"))
+                    elif cancelled:
+                        chat_speech = SEARCH_LINES["cancel"]
                     elif is_negation(spoken):
                         chat_speech = "先停一下，这个先不找。"
                     elif spoken and not asking_past:
@@ -522,7 +545,7 @@ def create_app(
                     if safety.get("approved") is not True:
                         result.parsed.update(speech=UNCONFIRMED, action=UNCONFIRMED,
                                              direction="未确定", confidence="low", target_visible=False,
-                                             risk_level="high")
+                                             risk_level="high", candidate_visible=False)
                     current = turn == TURN_CLOCK.get(live_key)
                     in_current_generation = turn >= cancelled_turns.get(live_key, 0)
                 highlights = []
@@ -605,16 +628,37 @@ def create_app(
                 if safety.get("approved") is False and result.parsed is not None:
                     fallback = CONFLICT_LINE if conflict else UNCONFIRMED
                     result.parsed.update(speech=fallback, action=fallback, direction="未确定",
-                                         confidence="low", risk_level="high", target_visible=False)
+                                         confidence="low", risk_level="high", target_visible=False, candidate_visible=False)
                     result.raw_answer = ""
                 # Commit completion and stabilization only after every safety gate.
-                found = bool(result.parsed) and kind == "task" and not topic and object_found(result.parsed, revision.intent)
+                if feedback == "reject" and result.parsed and safety.get("approved") is not False:
+                    line = "好，不把刚才那个当作目标，我继续帮你找。"
+                    if result.parsed.get("risk_level") == "high":
+                        line = "注意，先停一下。" + line
+                    result.parsed.update(speech=line, action=line, target_visible=False,
+                                         candidate_visible=False, direction="未确定", confidence="low")
+                candidate = bool(result.parsed) and kind == "task" and not topic and has_candidate(result.parsed, revision.intent)
+                found = feedback == "confirm"
                 if found:
                     result.parsed["task_decision"] = "done"
-                if current and kind == "task" and (task_spoken or revision.main_task):
+                elif candidate:
+                    result.parsed["task_decision"] = "candidate"
+                if feedback == "retry" and result.parsed and safety.get("approved") is not False:
+                    goal = speech_goal(revision.target, revision.main_task, revision.intent) or "它"
+                    retry_line = SEARCH_LINES["retry"].format(goal=goal)
+                    line = result.parsed.get("speech") or ""
+                    # 危险提醒必须保持在句首。
+                    if result.parsed.get("risk_level") != "high":
+                        result.parsed["speech"] = sanitize_guidance(retry_line + line)
+                        result.parsed["action"] = result.parsed["speech"]
+                if current and (kind == "task" or feedback == "confirm") and (task_spoken or revision.main_task):
                     remembered = apply_revision(previous, revision, sid)
-                    remembered.done = bool(found) if task_spoken or found else bool(previous and previous.done)
+                    remembered.done = bool(found)
+                    remembered.candidate = bool(candidate or (previous and previous.candidate
+                                                and revision.decision == "keep" and not feedback))
                     memory_store.save(remembered)
+                awaiting_confirmation = bool(candidate or (previous and not previous.done and previous.candidate
+                                             and revision.decision == "keep" and not feedback)) and not found
                 if current and infer_mode == "live" and kind in {"task", "watch"} and result.parsed:
                     LIVE_LAST[live_key] = {
                         "direction": str(result.parsed.get("direction") or ""),
@@ -684,8 +728,12 @@ def create_app(
                     },
                     "task": {
                         "session_id": sid,
-                        "decision": "watch" if kind == "watch" else ("done" if found else revision.decision),
+                        "decision": "watch" if kind == "watch" else ("done" if found else ("candidate" if candidate else revision.decision)),
                         "found": found,
+                        "candidate": candidate,
+                        "awaiting_confirmation": awaiting_confirmation,
+                        "phase": "cancelled" if cancelled else ("completed" if found else ("awaiting_confirmation" if awaiting_confirmation else "searching")),
+                        "target": revision.target,
                         "reason": "没有寻找任务，继续看眼前" if kind == "watch" else revision.reason,
                         "main_task": "" if kind == "watch" or found else revision.main_task,
                         "intent": "general_help" if kind == "watch" else revision.intent,

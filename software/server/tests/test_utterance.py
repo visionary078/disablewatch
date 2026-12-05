@@ -209,9 +209,10 @@ class UtteranceInferTests(unittest.TestCase):
         self.assertEqual(body["result"]["distance_band"], "一臂")
         self.assertIn("一臂远", body["result"]["speech"])
         self.assertNotIn("看起来已接近", body["result"]["speech"])
-        self.assertTrue(body["task"]["found"])
+        self.assertFalse(body["task"]["found"])
+        self.assertTrue(body["task"]["candidate"])
         self.assertTrue(body["sensors"]["camera"])
-        self.assertFalse(body["sensors"]["tof"])
+        self.assertTrue(body["sensors"]["tof"])
         self.assertNotIn("米", body["result"]["speech"])
         self.assertNotIn("500", body["result"]["speech"])
 

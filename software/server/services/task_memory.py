@@ -56,6 +56,7 @@ class TaskMemory:
     utterances: List[str] = field(default_factory=list)
     updated_at: float = 0.0
     done: bool = False
+    candidate: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -67,6 +68,7 @@ class TaskMemory:
             "utterances": list(self.utterances),
             "updated_at": self.updated_at,
             "done": self.done,
+            "candidate": self.candidate,
         }
 
 
@@ -164,6 +166,7 @@ class TaskMemoryStore:
             utterances=list(data.get("utterances") or []),
             updated_at=float(data.get("updated_at") or 0),
             done=bool(data.get("done")),
+            candidate=bool(data.get("candidate")),
         )
 
 
@@ -270,6 +273,10 @@ def build_question(intent: str, spoken_text: str, previous_question: str = "", t
             f"speech 用一句口语，例如「{target}在你正前方的货架，手高这一排，从你左手边数第2个」。"
             "桌子或空白平面不要数第几个，改说靠近你这一侧、靠左或靠右。"
             "先提醒危险，再给方位；没看到就说还在帮你找、眼前看到什么，不要编造已经拿到。"
+            "只看见同类物品时也要报告候选，例如找咖啡但只看清冰饮杯："
+            "candidate_visible=true、candidate_name写冰饮杯，target_visible=false。"
+            "冰饮可能是咖啡，不能仅凭杯型、颜色或冰块确认品类、品牌或属于用户。"
+            "看见候选后请用户确认；不能把看见位置说成用户已经拿到。"
         )
     if previous_question:
         return f"{previous_question} 用户补充：{text}"

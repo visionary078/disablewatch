@@ -79,14 +79,15 @@ class ServerMiniProgramTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         body = response.json()
         self.assertEqual(body["task"]["intent"], "find_product")
-        self.assertEqual(body["task"]["main_task"], "")
+        self.assertEqual(body["task"]["main_task"], "帮我找可乐")
         self.assertIn("可乐在你正前方", body["result"]["speech"])
         self.assertIn("货架", body["result"]["speech"])
         self.assertEqual(body["result"]["target"], "可乐")
-        self.assertTrue(body["task"]["found"])
-        self.assertEqual(body["task"]["decision"], "done")
+        self.assertFalse(body["task"]["found"])
+        self.assertTrue(body["task"]["candidate"])
+        self.assertEqual(body["task"]["decision"], "candidate")
         self.assertTrue(body["sensors"]["camera"])
-        self.assertFalse(body["sensors"]["tof"])
+        self.assertTrue(body["sensors"]["tof"])
 
         live = self.client.post(
             "/infer",
@@ -101,7 +102,7 @@ class ServerMiniProgramTests(unittest.TestCase):
         self.assertEqual(live.status_code, 200)
         live_body = live.json()
         self.assertFalse(live_body["task"]["found"])
-        self.assertEqual(live_body["understanding"]["kind"], "watch")
+        self.assertEqual(live_body["understanding"]["kind"], "task")
         self.assertEqual(live_body["understanding"]["agent"], "vision")
         self.assertTrue(live_body["sensors"]["camera"])
         self.assertNotIn("正在帮你找可乐", live_body["result"]["speech"] or "")

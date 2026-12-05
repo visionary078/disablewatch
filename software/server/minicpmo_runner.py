@@ -17,6 +17,7 @@ from prompts import (
     build_accessibility_prompt,
 )
 from services.detail import detail_speech
+from services.search_dialogue import SEARCH_LINES, candidate_speech, has_candidate
 from services.fusion import direction_from_text, is_uncertain_speech
 from services.reference import ROW_LEVELS, choose_reference, clean_anchor, limit_form, place_clause
 from services.task_memory import detect_intent, is_thing_name, speech_goal, _product_target
@@ -498,6 +499,8 @@ def normalize_result(value: Dict[str, Any]) -> Dict[str, Any]:
         "slot": slot,
         "place_index": place_index,
         "target_visible": _as_optional_bool(value.get("target_visible")),
+        "candidate_visible": _as_optional_bool(value.get("candidate_visible")),
+        "candidate_name": sanitize_guidance(str(value.get("candidate_name") or "").strip())[:24],
     }
 
 
@@ -564,10 +567,10 @@ def compose_find_speech(
     name = name or "它"
     if not seen:
         if fresh:
-            return f"{prefix}帮你找{name}。"
+            return prefix + SEARCH_LINES["start"].format(goal=name)
         if place:
             return f"{prefix}还没看到{name}。眼前是{place}。"
-        return f"{prefix}还没看到{name}。"
+        return prefix + SEARCH_LINES["missing"].format(goal=name)
     if place:
         spoken = f"{name}{place}" if place.startswith("在你") else f"{name}，{place}"
         return f"{prefix}{spoken}。"
@@ -715,8 +718,9 @@ def humanize_search_speech(
         visible = result.get("target_visible", None)
         if visible is False:
             seen = False
-            direction = "未确定"
-            result["direction"] = "未确定"
+            if not has_candidate(result, used_intent):
+                direction = "未确定"
+                result["direction"] = "未确定"
         elif visible is True:
             seen = direction in {"左侧", "左前方", "正前方", "右前方", "右侧"}
         else:
@@ -736,12 +740,15 @@ def humanize_search_speech(
     result["speech"] = speech or result.get("speech") or "继续观察周围。"
     if should_help:
         result["action"] = result["speech"]
-    if result.get("distance_band"):
-        result = apply_distance_band(result, str(result.get("distance_band") or ""))
     if should_help and result.get("target") in {"", "未确定目标"}:
         result["target"] = goal
     if main_task and not result.get("main_task"):
         result["main_task"] = main_task
+    if should_help and has_candidate(result, used_intent):
+        result["speech"] = sanitize_guidance(candidate_speech(result, goal))
+        result["action"] = result["speech"]
+    if result.get("distance_band"):
+        result = apply_distance_band(result, str(result.get("distance_band") or ""))
     return result
 
 
