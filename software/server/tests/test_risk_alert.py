@@ -28,6 +28,17 @@ class RiskAlertTests(unittest.TestCase):
         cup = apply_risk_alert(dict(risk_level='low',confidence='high',speech='玻璃杯在桌上。'))
         self.assertEqual(cup['risk_level'],'low')
 
+    def test_negated_hazards_are_ignored_without_hiding_positive_hazards(self):
+        clear = apply_risk_alert(dict(risk_level='low',confidence='high',
+            obstacles=['无障碍','没有台阶'],scene='前方没有看到障碍。',speech='画面清楚。'))
+        self.assertEqual(clear['risk_level'],'low')
+        self.assertEqual(clear['speech'],'画面清楚。')
+        mixed = apply_risk_alert(dict(risk_level='low',confidence='high',
+            obstacles=['无障碍'],scene='前方没有台阶，但左侧有车辆。'))
+        self.assertEqual(mixed['risk_level'],'high')
+        self.assertIn('车辆',mixed['obstacles'])
+        self.assertNotIn('台阶',mixed['obstacles'])
+
     def test_default_does_not_instantiate_or_call_second_reviewer(self):
         runner = MiniCPMOAccessibilityRunner(mock=True); runner.load()
         runner.infer_image = lambda *a: InferenceResult('draft',0,parsed=dict(intent='avoid_obstacle',

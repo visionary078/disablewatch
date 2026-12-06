@@ -75,7 +75,7 @@ flowchart TD
   infer[主视觉模型与必要的安全复核]
   clean[收成方向风险和一句短话]
   live{是实时帧?}
-  stable[和上一帧比避免左右来回改口]
+  stable[巡视时参考上一帧，任务和高风险使用当前帧]
   save[写回主任务]
   speak[读给用户]
 
@@ -181,6 +181,7 @@ python server.py --host 127.0.0.1 --port 8000
 软件测试在 `software/server` 里：
 
 ```powershell
+python -m pip install -r requirements-test.txt
 python -m unittest discover -s tests -v
 ```
 

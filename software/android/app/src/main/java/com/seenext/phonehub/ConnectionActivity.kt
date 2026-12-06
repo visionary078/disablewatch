@@ -1,6 +1,7 @@
 package com.seenext.phonehub
 
 import android.app.Activity
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.widget.Button
@@ -31,6 +32,7 @@ class ConnectionActivity : Activity() {
                 .putString(HubService.EXTRA_TOKEN, token.text.toString().trim())
                 .putString(HubService.EXTRA_API_KEY, key.text.toString().trim())
                 .apply()
+            startForegroundService(Intent(this, HubService::class.java))
             finish()
         }
         findViewById<Button>(R.id.cancel).setOnClickListener { finish() }

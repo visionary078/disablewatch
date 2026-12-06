@@ -1,5 +1,7 @@
 """任务才需要摄像头和 ToF。这里只把读数收成远近档，不把毫米说出去。"""
 
+import math
+
 TASK_KIND = "task"
 CHAT_KIND = "chat"
 
@@ -36,11 +38,13 @@ def object_found(parsed: dict, intent: str) -> bool:
 
 
 def band_from_tof_mm(value) -> str:
+    if isinstance(value, bool):
+        return "无法判断"
     try:
         millimeters = float(value)
     except (TypeError, ValueError):
         return "无法判断"
-    if millimeters != millimeters or millimeters <= 0:
+    if not math.isfinite(millimeters) or millimeters <= 0:
         return "无法判断"
     if millimeters <= 400:
         return "半臂"

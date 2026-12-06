@@ -143,20 +143,24 @@ object Xiaomi {
     private fun post(apiKey: String, payload: JSONObject, readMs: Int): JSONObject {
         if (apiKey.isBlank()) throw IllegalStateException("先填小米密钥")
         val conn = URL(COMPLETIONS).openConnection() as HttpURLConnection
-        conn.requestMethod = "POST"
-        conn.doOutput = true
-        conn.connectTimeout = 15000
-        conn.readTimeout = readMs
-        conn.setRequestProperty("Authorization", "Bearer $apiKey")
-        conn.setRequestProperty("api-key", apiKey)
-        conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-        conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-        val code = conn.responseCode
-        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-        if (code == 401) throw IllegalStateException("密钥不对")
-        if (code == 402) throw IllegalStateException("余额不够")
-        if (code !in 200..299) throw IllegalStateException("小米没接上 $code")
-        return JSONObject(text)
+        try {
+            conn.requestMethod = "POST"
+            conn.doOutput = true
+            conn.connectTimeout = 15000
+            conn.readTimeout = readMs
+            conn.setRequestProperty("Authorization", "Bearer $apiKey")
+            conn.setRequestProperty("api-key", apiKey)
+            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (code == 401) throw IllegalStateException("密钥不对")
+            if (code == 402) throw IllegalStateException("余额不够")
+            if (code !in 200..299) throw IllegalStateException("小米没接上 $code")
+            return JSONObject(text)
+        } finally {
+            conn.disconnect()
+        }
     }
 }

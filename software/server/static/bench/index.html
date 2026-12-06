@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#10141c" />
+    <title>看见下一步 · 测试页</title>
+    <link rel="stylesheet" href="./bench.css" />
+  </head>
+  <body>
+    <header class="top">
+      <p class="brand">看见下一步</p>
+      <h1>测试版</h1>
+      <p class="lead">硬件还没焊好时，用这台电脑或手机的摄像头调说话。链路上来之后，同一页看画面和测距有没有到。</p>
+    </header>
+    <main>
+      <section class="card" aria-labelledby="soft-title">
+        <h2 id="soft-title">软件调试</h2>
+        <p class="hint">用本机摄像头拍一张，再说一句。听到的话和正式链路一样，不说米，也不代替手杖。</p>
+        <div class="stage">
+          <video id="preview" playsinline autoplay muted></video>
+          <p id="camera-note" class="note">还没打开摄像头。</p>
+        </div>
+        <div class="row">
+          <button id="open-camera" type="button">打开摄像头</button>
+          <button id="look" type="button">看一眼</button>
+        </div>
+        <label for="line">这一句</label>
+        <input id="line" type="text" maxlength="120" placeholder="例如：帮我找可乐" />
+        <div class="row">
+          <button id="send-line" type="button">送出这一句</button>
+          <button id="talk" type="button">按住说话</button>
+        </div>
+        <p id="speech" class="speech" role="status" aria-live="assertive">还没有听到结果。</p>
+        <p id="finding" class="meta">正在找：还没有</p>
+        <p id="tester" class="meta"></p>
+        <p class="safety">手杖照常用。过马路别靠我。</p>
+      </section>
+
+      <section class="card" aria-labelledby="hard-title">
+        <h2 id="hard-title">硬件链路</h2>
+        <p class="hint">摄像头把 JPEG 送到这个服务器的 <code>/frame</code>，测距板把毫米数送到 <code>/tof</code>。两边可以分开到。</p>
+        <img id="arrived" alt="刚到的画面" hidden />
+        <p id="frame-line" class="meta">画面：还没到。</p>
+        <p id="tof-line" class="meta">测距：还没到。</p>
+        <form id="tof-form" class="row">
+          <label class="grow" for="mm">先打一个毫米数</label>
+          <input id="mm" inputmode="numeric" maxlength="4" placeholder="800" />
+          <button type="submit">送出</button>
+        </form>
+        <button id="use-hardware" type="button">用刚到的画面听一句</button>
+        <p id="chain-note" class="note"></p>
+      </section>
+    </main>
+    <footer>
+      <p>这是测试页，不是以后戴上用的那一版。部署到服务器之后，手机要开摄像头和麦克风，地址需要是 https。</p>
+      <button id="open-settings" class="text" type="button">连接设置</button>
+      <form id="settings" class="settings" hidden>
+        <label for="api">服务器地址，留空就是当前这个</label>
+        <input id="api" type="url" placeholder="https://你的服务器" />
+        <label for="token">使用口令</label>
+        <input id="token" type="password" />
+        <button type="submit">保存</button>
+      </form>
+    </footer>
+    <script src="./bench.js"></script>
+  </body>
+</html>

@@ -284,9 +284,14 @@
         scene.add(model);
       });
 
+      let lastW = 0;
+      let lastH = 0;
       function resize() {
         const w = canvas.clientWidth || window.innerWidth;
         const h = canvas.clientHeight || window.innerHeight;
+        if (w === lastW && h === lastH) return;
+        lastW = w;
+        lastH = h;
         renderer.setSize(w, h, false);
         camera.aspect = w / h;
         camera.updateProjectionMatrix();

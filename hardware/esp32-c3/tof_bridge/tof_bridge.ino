@@ -18,6 +18,8 @@
 static const char *WIFI_SSID = "填手机热点名称";
 static const char *WIFI_PASS = "填热点密码";
 static const char *TOF_URL = "http://192.168.43.1:8788/tof";
+// 直连启用 APP_TOKEN 的云端时填写；只填自己的本机文件，不提交真实口令。
+static const char *APP_TOKEN = "";
 
 static const int SDA_PIN = 6;
 static const int SCL_PIN = 7;
@@ -89,6 +91,7 @@ void postMillimeters(int mm) {
   HTTPClient http;
   http.setTimeout(2000);
   if (!http.begin(TOF_URL)) return;
+  if (APP_TOKEN[0]) http.addHeader("X-App-Token", APP_TOKEN);
   http.addHeader("Content-Type", "application/json");
   String body = String("{\"mm\":") + mm + "}";
   int code = http.POST(body);

@@ -1,0 +1,5 @@
+-r requirements-server.txt
+# 由 Starlette 选择与当前版本匹配的 TestClient 依赖。
+starlette[full]
+# ASR 并发测试直接使用 httpx 的 ASGITransport。
+httpx>=0.27,<1

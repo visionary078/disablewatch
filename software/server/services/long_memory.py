@@ -6,6 +6,7 @@ import re
 import sqlite3
 import threading
 import time
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
 from typing import Any, List, Optional
 
@@ -72,9 +73,20 @@ def answer_recall(lines: Optional[List[str]]) -> str:
     return "你之前让我记下这些：" + "，".join(spoken) + "。"
 
 
+def _strip_meters_steps(text: str) -> str:
+    return re.sub(
+        r"(?:约|大约|距离|还有|向前|向左|向右)?\s*[零一二两三四五六七八九十百\d.]+\s*(?:米|厘米|毫米|cm|步)",
+        "",
+        str(text or ""),
+        flags=re.IGNORECASE,
+    ).strip()
+
+
 def blend_recall(recall: str, scene: str) -> str:
-    past = str(recall or "").strip()
+    past = _strip_meters_steps(recall)
     current = str(scene or "").strip()
+    if current.startswith("注意"):
+        return current
     if not past:
         return current
     if not current:
@@ -247,7 +259,7 @@ class HighlightBook:
 
     def __init__(self, db_path: str = ""):
         self._lock = threading.Lock()
-        self._rows: dict = {}
+        self._rows: OrderedDict = OrderedDict()
         self._conn: Optional[sqlite3.Connection] = None
         if db_path:
             self._conn = sqlite3.connect(db_path, check_same_thread=False)
@@ -256,6 +268,12 @@ class HighlightBook:
                 "user_id TEXT PRIMARY KEY, payload TEXT)"
             )
             self._conn.commit()
+
+    def close(self) -> None:
+        with self._lock:
+            if self._conn is not None:
+                self._conn.close()
+                self._conn = None
 
     def add(self, user_id: str, lines: List[str]) -> List[str]:
         uid = str(user_id or "").strip()
@@ -281,6 +299,9 @@ class HighlightBook:
                 reverse=True,
             )[:20]
             self._rows[uid] = ranked
+            self._rows.move_to_end(uid)
+            while len(self._rows) > 512:
+                self._rows.popitem(last=False)
             self._write(uid, ranked)
             return [item["text"] for item in ranked]
 
@@ -313,7 +334,7 @@ class HighlightBook:
         if not uid:
             return
         with self._lock:
-            self._rows[uid] = []
+            self._rows.pop(uid, None)
             if self._conn is not None:
                 self._conn.execute("DELETE FROM highlights WHERE user_id = ?", (uid,))
                 self._conn.commit()
@@ -376,8 +397,9 @@ class LongMemoryService:
         self.timeout_s = timeout_s
         self.cache_ttl_s = cache_ttl_s
         self.sync_writes = sync_writes
-        self._cache = {}
+        self._cache: OrderedDict = OrderedDict()
         self._book = book or HighlightBook()
+        self._pool = ThreadPoolExecutor(max_workers=2)
 
     def remember(self, user_id: str, highlights: List[str]) -> List[str]:
         return self._book.add(user_id, highlights)
@@ -403,6 +425,9 @@ class LongMemoryService:
         if fresh is None:
             return []
         self._cache[user_id] = (time.monotonic(), fresh)
+        self._cache.move_to_end(user_id)
+        while len(self._cache) > 512:
+            self._cache.popitem(last=False)
         return list(fresh)
 
     def schedule_write(
@@ -452,7 +477,6 @@ class LongMemoryService:
         return snippets
 
     def _search(self, user_id: str, query: str) -> Optional[List[str]]:
-        pool = ThreadPoolExecutor(max_workers=1)
         query_text = query or "以前记下的事"
 
         def search() -> Any:
@@ -465,15 +489,13 @@ class LongMemoryService:
             except TypeError:
                 return self._client.search_memory(query=query_text, user_id=user_id)
 
-        future = pool.submit(search)
+        future = self._pool.submit(search)
         try:
             raw = future.result(timeout=self.timeout_s)
         except FuturesTimeout:
             return None
         except Exception:
             return None
-        finally:
-            pool.shutdown(wait=False, cancel_futures=True)
         return _snippet_texts(raw)
 
 
@@ -494,7 +516,7 @@ def build_long_memory() -> LongMemoryService:
     try:
         from memos.api.client import MemOSClient
     except ImportError:
-        return LongMemoryService(enabled=False)
+        return LongMemoryService(enabled=False, book=book)
     base_url = os.getenv("MEMOS_BASE_URL", DEFAULT_BASE_URL).strip() or DEFAULT_BASE_URL
     try:
         client = MemOSClient(api_key=key, base_url=base_url)
