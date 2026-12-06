@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html as html_lib
 import re
 import urllib.parse
 import urllib.request
@@ -14,9 +15,9 @@ _SNIPPET_RE = re.compile(
 _TAG_RE = re.compile(r"<[^>]+>")
 _SPACE_RE = re.compile(r"\s+")
 _WEATHER_RE = re.compile(r"天气|气温|下雨|降温")
-_PLACE_RE = re.compile(
-    r"北京|上海|广州|深圳|杭州|成都|重庆|武汉|南京|天津|西安|苏州|[\u4e00-\u9fff]{2,8}市"
-)
+_KNOWN_PLACE_RE = re.compile(r"北京|上海|广州|深圳|杭州|成都|重庆|武汉|南京|天津|西安|苏州")
+_PLACE_FILLER_RE = re.compile(r"今天|明天|后天|昨天|请问|帮我|查一下|查询|看一下|看看|一下|现在|最近|这几天|请问一下")
+_CITY_SUFFIX_RE = re.compile(r"([\u4e00-\u9fff]{2,4}市)")
 _SKY = {
     "clear": "晴",
     "sunny": "晴",
@@ -48,10 +49,10 @@ def search_snippets(query: str, limit: int = 3) -> List[str]:
         return []
     if _WEATHER_RE.search(text):
         # 没点名城市时，服务器所在地的天气不是使用者那边的天气。
-        place = _PLACE_RE.search(text)
+        place = _extract_place(text)
         if not place:
             return []
-        line = weather_line(place.group(0))
+        line = weather_line(place)
         return [line] if line else []
     found = snippets_from_html(_fetch(text, "https://html.duckduckgo.com/html/"), limit)
     if found:
@@ -107,10 +108,19 @@ def _fetch(query: str, base: str) -> str:
         return ""
 
 
+def _extract_place(text: str) -> str:
+    known = _KNOWN_PLACE_RE.search(text)
+    if known:
+        return known.group(0)
+    cleaned = _PLACE_FILLER_RE.sub(" ", str(text or ""))
+    suffix = _CITY_SUFFIX_RE.search(cleaned)
+    return suffix.group(1) if suffix else ""
+
+
 def snippets_from_html(html: str, limit: int = 3) -> List[str]:
     found: List[str] = []
     for raw in _SNIPPET_RE.findall(str(html or "")):
-        line = _TAG_RE.sub("", raw)
+        line = html_lib.unescape(_TAG_RE.sub("", raw))
         line = _SPACE_RE.sub(" ", line).strip()
         if len(line) < 8 or line in found:
             continue

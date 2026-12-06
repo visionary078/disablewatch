@@ -11,9 +11,23 @@ SAFETY_WORDS = re.compile(r"安全|危险|障碍|台阶|楼梯|车辆|马路|红
 NAVIGATION = {"guide_way", "find_entrance", "find_cashier", "avoid_obstacle"}
 
 
+def _parse_json_object(raw: str) -> dict:
+    text = str(raw or "").strip()
+    if not text:
+        return {}
+    start = text.find("{")
+    end = text.rfind("}")
+    if start < 0 or end <= start:
+        return {}
+    loaded = json.loads(text[start : end + 1])
+    if not isinstance(loaded, dict):
+        raise ValueError("JSON object expected")
+    return loaded
+
+
 def needs_review(parsed: dict, spoken: str = "", classification: str = "") -> bool:
     try:
-        classified_safety = json.loads(classification).get("safety_related") is True if classification else False
+        classified_safety = _parse_json_object(classification).get("safety_related") is True if classification else False
     except (ValueError, AttributeError, TypeError):
         classified_safety = False
     return bool(
@@ -49,7 +63,9 @@ class SafetyReviewer:
         )
         try:
             response = gateway.client.complete(profile, image_path, prompt)
-            verdict = json.loads(response.text)
+            verdict = _parse_json_object(response.text)
+            if not verdict:
+                raise ValueError("Empty safety verdict")
             direction = str(verdict.get("direction") or "未确定")
             approved = verdict.get("approved") is True
             if direction not in {"左侧", "左前方", "正前方", "右前方", "右侧", "未确定"}:

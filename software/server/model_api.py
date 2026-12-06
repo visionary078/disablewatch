@@ -225,6 +225,8 @@ class OpenAICompatibleVisionClient:
 
     @staticmethod
     def _content_to_text(content: Any) -> str:
+        if content is None:
+            return ""
         if isinstance(content, str):
             return content
         if isinstance(content, list):
@@ -372,8 +374,15 @@ def load_model_gateway(
         or (next(iter(profiles)) if profiles else "default")
     )
 
-    env_api_url = api_url or os.getenv("MODEL_API_BASE_URL", "")
-    env_model = model or os.getenv("MODEL_NAME", "")
+    raw_selected = raw_profiles.get(selected) if isinstance(raw_profiles.get(selected), Mapping) else {}
+    use_primary_url_env = selected not in profiles or raw_selected.get("base_url_env") == "MODEL_API_BASE_URL" or (
+        selected == "primary" and not raw_selected.get("base_url_env")
+    )
+    use_primary_model_env = selected not in profiles or raw_selected.get("model_env") == "MODEL_NAME" or (
+        selected == "primary" and not raw_selected.get("model_env")
+    )
+    env_api_url = api_url or (os.getenv("MODEL_API_BASE_URL", "") if use_primary_url_env else "")
+    env_model = model or (os.getenv("MODEL_NAME", "") if use_primary_model_env else "")
     timeout_env = os.getenv("MODEL_API_TIMEOUT", "").strip()
     timeout_override = timeout if timeout is not None else (int(timeout_env) if timeout_env else None)
 

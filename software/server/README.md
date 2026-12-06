@@ -2,6 +2,10 @@
 
 这是一个面向视障用户的图片行动辅助 Demo：上传图片或调用摄像头拍照，输入任务，软件调用**远程多模态模型 API**，再把模型结果做结构化解析、安全清洗和中文语音播报。
 
+## 路演网站
+
+访问 `/roadshow/` 查看人文纪实路演网站，体验取景区的上滑、左滑按住与下滑。A3 竖版海报提供 [PDF](static/roadshow/poster.pdf) 和 [PNG](static/roadshow/poster.png)。路演页面使用模拟场景和识别结果，不需要业务口令或摄像头权限。也可直接打开 [路演首页](static/roadshow/index.html) 离线演示。海报源文件和打印方式见 [路演目录说明](static/roadshow/README.md)。
+
 ## 现在与本地模型完全解耦
 
 本版本：
@@ -214,7 +218,7 @@ curl -X POST http://127.0.0.1:8000/infer \
 
 实时巡视把 `mode` 设为 `live`，可附带粗粒度 `distance_band`（一臂内 / 较近 / 较远 / 无法判断），播报仍不会出现米数。
 
-可选语音合成：
+可选语音合成。配置了 `DOUBAO_API_KEY` 时用豆包语音合成 2.0（小何），否则用 edge-tts 的晓晓：
 
 ```bash
 curl -X POST http://127.0.0.1:8000/tts \
@@ -241,9 +245,16 @@ curl -X POST http://127.0.0.1:8000/infer \
 python app.py --mock
 ```
 
+## 5.1 测试页
+
+硬件还没接上时，打开 `http://127.0.0.1:8000/bench/`。这一页用电脑或手机自己的摄像头把一帧和这句话交给 `/infer`，用来调说话。摄像头和测距板以后把 JPEG 送到同一个服务的 `POST /frame`，把毫米数送到 `POST /tof`，页面上能看到到没到，以及会说成刚好半臂、一臂远、较近还是较远。
+
+这是测试页，不是以后戴上用的那一版。手机浏览器要开摄像头，地址需要是 https，或者用本机的 localhost。
+
 ## 6. 测试
 
 ```bash
+python -m pip install -r requirements-test.txt
 python -m unittest discover -s tests -v
 ```
 
@@ -276,6 +287,7 @@ scripts/                # Windows/Linux 启动脚本
 ## 安全边界
 
 本软件只提供环境信息辅助，不替代导盲杖、导盲犬、无障碍设施或人工协助。视觉模型可能产生误判；对于道路穿越、车辆、台阶和其他高风险环境，用户必须停下并使用可靠辅助方式再次确认。
+测试链路启用 `APP_TOKEN` 时，`/frame`、`/tof`、`/status`、`/frame.jpg` 都需要 `X-App-Token`（或 Bearer）口令。测试页在连接设置里填写；固件直连云端时填写新增的 `APP_TOKEN` 常量，实际口令不要提交。未配置口令的本机调试行为保持不变。
 眼镜页不再填写使用密码，也不会下发服务器口令。监控页单独使用 `APP_TOKEN`。
 
 ## MCP 接口

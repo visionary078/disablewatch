@@ -1,0 +1,73 @@
+<view class="page">
+  <view class="header">
+    <button class="text-button settings" bindtap="onOpenSettings" aria-label="打开设置">设置</button>
+  </view>
+
+  <view class="overview">
+    <view class="preview">
+      <camera
+        wx:if="{{cameraStatus !== '摄像头不可用'}}"
+        class="camera"
+        mode="normal"
+        device-position="back"
+        flash="off"
+        resolution="medium"
+        frame-size="medium"
+        bindinitdone="onCameraInit"
+        binderror="onCameraError"
+        bindstop="onCameraStop"
+        aria-hidden="true"
+      ></camera>
+      <cover-view wx:if="{{cameraReady}}" class="camera-badge" aria-hidden="true">
+        {{liveOn ? '实时辅助中' : '摄像头就绪'}}
+      </cover-view>
+      <text wx:else class="preview-status">{{cameraStatus}}</text>
+    </view>
+
+    <view class="result {{riskClass}}">
+      <text class="result-label">{{riskClass === 'risk-high' ? '高风险' : '识别结果'}}</text>
+      <text wx:if="{{result}}" class="result-speech">{{resultSpeech}}</text>
+      <text wx:elif="{{statusText && statusText !== '摄像头已就绪' && statusText !== '已停止'}}" class="result-speech">{{statusText}}</text>
+      <text wx:else class="result-speech">等待开始</text>
+      <text wx:if="{{resultStatus}}" class="result-detail">{{resultStatus}}</text>
+      <text wx:if="{{mainTaskText}}" class="result-detail">任务：{{mainTaskText}}</text>
+      <text wx:elif="{{!result && (statusText === '摄像头已就绪' || statusText === '已停止')}}" class="result-detail">开启后显示结果</text>
+    </view>
+  </view>
+
+  <button class="action primary" bindtap="onToggleLive" aria-label="{{liveAria}}" aria-pressed="{{liveOn}}">
+    <view class="live-icon {{liveOn ? 'live-icon-stop' : ''}}" aria-hidden="true"></view>
+    <text>{{liveLabel}}</text>
+  </button>
+
+  <view class="actions">
+    <button
+      class="action secondary {{recording ? 'recording' : ''}}"
+      aria-label="{{voiceAria}}"
+      aria-pressed="{{recording}}"
+      hover-class="none"
+      disabled="{{busy}}"
+      catchtouchstart="onVoicePress"
+      catchtouchend="onVoiceRelease"
+      catchtouchcancel="onVoiceCancel"
+    >
+      <text>{{voiceLabel}}</text>
+    </button>
+    <button class="action secondary" bindtap="onPreciseConfirm" disabled="{{busy || recording}}">
+      {{busy ? '确认中…' : '精确确认'}}
+    </button>
+  </view>
+
+  <view class="tools">
+    <button class="text-button" bindtap="onChooseTask">选择任务</button>
+    <button class="text-button" bindtap="onReplay" disabled="{{!result}}">重新播报</button>
+    <button class="text-button" bindtap="onStopSpeech">停止播报</button>
+  </view>
+
+  <view class="footer">
+    <button class="text-button safety" bindtap="onShowSafety">使用须知</button>
+  </view>
+
+  <text class="sr-live" aria-live="polite" aria-atomic="true">{{statusLabel}}</text>
+  <text class="sr-live" aria-live="assertive" aria-atomic="true">{{resultAnnouncement}}</text>
+</view>

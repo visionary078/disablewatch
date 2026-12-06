@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import http.client
 import json
+import os
 import time
 import uuid
 import urllib.error
@@ -117,7 +119,7 @@ def _transcribe_mimo(
         raise _upstream_error(exc.code) from exc
     except TimeoutError as exc:
         raise ASRServiceError("asr_timeout", "语音识别超时，请再说一次。") from exc
-    except urllib.error.URLError as exc:
+    except (urllib.error.URLError, http.client.HTTPException, OSError) as exc:
         raise ASRServiceError("asr_network", "语音识别连接失败，请重试。") from exc
     try:
         body = json.loads(raw)
@@ -170,7 +172,7 @@ def _transcribe_remote(
         raise _upstream_error(exc.code) from exc
     except TimeoutError as exc:
         raise ASRServiceError("asr_timeout", "语音识别超时，请再说一次。") from exc
-    except urllib.error.URLError as exc:
+    except (urllib.error.URLError, http.client.HTTPException, OSError) as exc:
         raise ASRServiceError("asr_network", "语音识别连接失败，请重试。") from exc
     try:
         payload = json.loads(raw)
@@ -191,9 +193,10 @@ def _encode_multipart(fields: Dict[str, str], files: Dict[str, tuple]) -> tuple:
         chunks.append(b"")
         chunks.append(str(value).encode("utf-8"))
     for name, (filename, content, content_type) in files.items():
+        safe_name = os.path.basename(str(filename or "audio.mp3")).replace('"', "").replace("\r", "").replace("\n", "") or "audio.mp3"
         chunks.append(f"--{boundary}".encode("utf-8"))
         chunks.append(
-            f'Content-Disposition: form-data; name="{name}"; filename="{filename}"'.encode("utf-8")
+            f'Content-Disposition: form-data; name="{name}"; filename="{safe_name}"'.encode("utf-8")
         )
         chunks.append(f"Content-Type: {content_type}".encode("utf-8"))
         chunks.append(b"")

@@ -156,6 +156,8 @@ bool startCamera() {
 bool joinPhone() {
   lastJoinMs = millis();
   WiFi.mode(WIFI_STA);
+  WiFi.disconnect(false);
+  delay(100);
   WiFi.setSleep(true);
   WiFi.setTxPower(WIFI_POWER_15dBm);
   Serial.println("扫描平板热点");
@@ -188,6 +190,7 @@ bool joinPhone() {
   }
   Serial.println();
   if (WiFi.status() != WL_CONNECTED) {
+    WiFi.disconnect(false);
     Serial.println("看到了热点，但是没连上。");
     return false;
   }

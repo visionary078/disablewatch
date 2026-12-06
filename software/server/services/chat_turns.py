@@ -1,15 +1,17 @@
 """眼镜闲聊的最近几轮。只接上一句，不记照片，也不写进 24 小时记要。"""
 
+from collections import OrderedDict
 import time
 from typing import List, Optional
 
 MAX_TURNS = 5
+MAX_SESSIONS = 512
 TURN_TTL_S = 10 * 60
 
 
 class ChatTurnStore:
     def __init__(self):
-        self._rows = {}
+        self._rows: OrderedDict = OrderedDict()
 
     def recent(self, session_id: str, now: Optional[float] = None, exclude_turn: Optional[int] = None) -> List[dict]:
         row = self._fresh(session_id, now)
@@ -24,6 +26,8 @@ class ChatTurnStore:
         row["turns"] = row["turns"][-MAX_TURNS * 2:]
         row["updated"] = time.time()
         self._rows[sid] = row
+        self._rows.move_to_end(sid)
+        self._sweep(row["updated"])
 
     def complete(self, session_id: str, assistant: str, turn: int) -> None:
         row = self._fresh(session_id, None)
@@ -49,6 +53,15 @@ class ChatTurnStore:
         row["turns"] = row["turns"][-MAX_TURNS * 2 :]
         row["updated"] = clock
         self._rows[sid] = row
+        self._rows.move_to_end(sid)
+        self._sweep(clock)
+
+    def _sweep(self, now: float) -> None:
+        expired = [k for k, v in self._rows.items() if now - float(v.get("updated") or 0) > TURN_TTL_S]
+        for k in expired:
+            self._rows.pop(k, None)
+        while len(self._rows) > MAX_SESSIONS:
+            self._rows.popitem(last=False)
 
     def _fresh(self, session_id: str, now: Optional[float]):
         sid = str(session_id or "").strip()

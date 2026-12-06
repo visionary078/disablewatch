@@ -4,13 +4,13 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#070b14" />
-    <title>看见下一步 · 手机</title>
+    <title>看见下一步 · 视觉辅助</title>
     <link rel="icon" href="data:," />
-    <link rel="stylesheet" href="./style.css?v=30" />
+    <link rel="stylesheet" href="./style.css?v=36" />
   </head>
   <body class="phone-site mode-idle">
     <main class="site">
-      <p class="site-brand">看见下一步</p>
+      <h1 class="site-brand">看见下一步</h1>
       <div class="phone">
         <div id="phone-screen" class="phone-screen">
           <header id="header" class="status-bar">
@@ -19,19 +19,23 @@
             <span id="mode-badge" class="mode-badge">待机</span>
           </header>
           <div class="camera-wrap">
-            <video id="preview" class="preview" playsinline autoplay muted></video>
+            <video id="preview" class="preview" playsinline autoplay muted aria-hidden="true"></video>
             <div class="gesture-surface" aria-hidden="true"></div>
-            <button id="open-camera" class="camera-placeholder" type="button">上滑开始视觉识别</button>
+            <button id="open-camera" class="camera-placeholder" type="button">开始视觉识别</button>
           </div>
           <section class="panel">
-            <p id="speech" class="speech" role="status" aria-live="assertive">上滑开始视觉识别。</p>
+            <p id="speech" class="speech" role="status" aria-live="assertive">点按“开始视觉识别”启动摄像头，也可以上滑。</p>
             <p id="heard" class="heard"></p>
             <p id="memory-now" class="memory-now">正在找：还没有</p>
             <button id="cancel-task" class="cancel-task" type="button" hidden>不找了</button>
             <p id="meta" class="meta-line"></p>
-            <p id="mic-line" class="mic-line">语音待命（上滑开启后可用）</p>
+            <p id="mic-line" class="mic-line" role="status" aria-live="polite">语音待命（开始识别后可用）</p>
             <button id="reconnect-mic" class="mic-retry" type="button" hidden>重连麦克风</button>
-            <p class="gesture-hint">上滑：开启 / 精确确认 · 下滑：关闭 · 左滑：说话 · 右滑：不找了</p>
+            <p class="gesture-hint">下方按钮也可操作。手势快捷方式：上滑启动或再看一眼，下滑关闭，左滑说话，右滑取消寻找。</p>
+            <div class="accessible-actions" role="group" aria-label="识别控制">
+              <button id="precise-btn" class="accessible-control" type="button" hidden disabled>再看一眼</button>
+              <button id="stop-btn" class="accessible-control" type="button" hidden disabled>关闭识别</button>
+            </div>
             <button id="talk-btn" class="voice-btn" type="button">点一下说话</button>
           </section>
           <div class="help-controls">
@@ -74,9 +78,9 @@
         </div>
       </div>
     </main>
-    <script src="./assist.js?v=28" defer></script>
+    <script src="./assist.js?v=29" defer></script>
     <script src="./shared/voice-guide.js" defer></script>
-    <script src="./app.js?v=33" defer></script>
+    <script src="./app.js?v=36" defer></script>
     <dialog id="voice-guide" aria-labelledby="voice-guide-title">
       <h2 id="voice-guide-title">语音操作指南</h2>
       <p id="guide-words"></p>

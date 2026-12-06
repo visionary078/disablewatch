@@ -26,6 +26,7 @@ class HubServer(
     private val lock = Any()
     private var server: ServerSocket? = null
     private var connPool: ExecutorService? = null
+    private var inferPool: ExecutorService? = null
     private var latest: ByteArray? = null
     private var latestAt = 0L
     private var frameVersion = 0L
@@ -63,10 +64,12 @@ class HubServer(
         }
         server = socket
         val pool = Executors.newFixedThreadPool(16)
+        val inferExec = Executors.newFixedThreadPool(2)
         connPool = pool
+        inferPool = inferExec
         thread(name = "phone-hub") {
             try {
-                onStatus("正在等画面。手机打开 ${PhoneAddress.glassesPage()} 说话和听。")
+                if (running.get()) onStatus("正在等画面。手机打开 ${PhoneAddress.glassesPage()} 说话和听。")
                 while (running.get()) {
                     val client = try {
                         socket.accept()
@@ -92,7 +95,7 @@ class HubServer(
                     }
                 }
             } catch (error: Exception) {
-                onStatus("接收中断：${error.message ?: error.javaClass.simpleName}")
+                if (running.get()) onStatus("接收中断：${error.message ?: error.javaClass.simpleName}")
             }
         }
     }
@@ -101,6 +104,8 @@ class HubServer(
         running.set(false)
         connPool?.shutdownNow()
         connPool = null
+        inferPool?.shutdownNow()
+        inferPool = null
         try {
             server?.close()
         } catch (_: Exception) {
@@ -119,20 +124,41 @@ class HubServer(
             val path = request.getOrElse(1) { "/" }.substringBefore("?")
             val headers = parseHeaders(lines.drop(1))
             val host = headers["host"].orEmpty()
+            val lowerHost = host.lowercase()
+            val localHostIp = client.localAddress?.hostAddress
             val addr = client.inetAddress
-            val localBrowser = (addr.isLoopbackAddress || addr.isSiteLocalAddress) &&
-                (host.endsWith(":$PORT") || host == "localhost:$PORT" || host == "127.0.0.1:$PORT" || host == "[::1]:$PORT")
+            val localBrowser = (addr.isLoopbackAddress || addr.isSiteLocalAddress) && (
+                lowerHost == "localhost:$PORT" ||
+                    lowerHost == "127.0.0.1:$PORT" ||
+                    lowerHost == "[::1]:$PORT" ||
+                    (!localHostIp.isNullOrEmpty() && lowerHost == "${localHostIp.lowercase()}:$PORT")
+                )
             val browserWrite = localBrowser && headers["x-seenext-web"] == "1"
-            val length = headers["content-length"]?.toIntOrNull() ?: 0
+            val lengthHeader = headers["content-length"]
+            val parsedLength = if (lengthHeader == null) 0L else lengthHeader.toLongOrNull() ?: -1L
             val response = when {
-                path == "/preview" && !localBrowser -> text(404, "找不到")
-                (path == "/precise" || path == "/transcribe" || path == "/live") && !browserWrite -> text(404, "找不到")
-                length > MAX_BODY_BYTES -> text(413, "请求过大")
+                parsedLength < 0L -> text(400, "请求长度无效")
+                parsedLength > MAX_BODY_BYTES -> text(413, "请求过大")
+                (path == "/preview" || path == "/speech" || path == "/status") && !localBrowser -> text(404, "找不到")
+                (path == "/precise" || path == "/transcribe" || path == "/live" || path == "/say") && !browserWrite -> text(404, "找不到")
                 method == "GET" && path == "/preview" -> preview(headers["if-none-match"])
                 method == "POST" && path == "/live" -> recognizeWeb("live", frameTag = headers["x-seenext-frame"])
-                method == "POST" && path == "/precise" -> precise(readExact(input, length.coerceAtLeast(0)))
-                method == "POST" && path == "/transcribe" -> transcribe(readExact(input, length.coerceAtLeast(0)))
-                else -> route(method, path, readExact(input, length.coerceAtLeast(0)), headers["content-type"].orEmpty())
+                else -> {
+                    val body = if (method == "POST" && parsedLength > 0L) {
+                        readExact(input, parsedLength.toInt())
+                    } else {
+                        ByteArray(0)
+                    }
+                    if (body == null) {
+                        text(400, "请求不完整")
+                    } else {
+                        when {
+                            method == "POST" && path == "/precise" -> precise(body)
+                            method == "POST" && path == "/transcribe" -> transcribe(body)
+                            else -> route(method, path, body, headers["content-type"].orEmpty())
+                        }
+                    }
+                }
             }
             BufferedOutputStream(client.getOutputStream()).use { out ->
                 out.write(response)
@@ -156,6 +182,17 @@ class HubServer(
         }
     }
 
+    private fun submitInfer(jpeg: ByteArray, spoken: String, useMode: String): Boolean {
+        val pool = inferPool
+        if (!running.get() || pool == null) return false
+        return try {
+            pool.execute { infer(jpeg, spoken, useMode) }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun frame(body: ByteArray, contentType: String): ByteArray {
         val jpeg = extractJpeg(body, contentType) ?: return text(400, "需要 JPEG")
         if (jpeg.size > MAX_JPEG_BYTES) return text(400, "图片太大")
@@ -167,10 +204,14 @@ class HubServer(
             val decision = FrameRules.frameAction(inflight > 0, spoken.isNotEmpty(), cameraOn)
             if (decision == FrameRules.DROP) return@synchronized FrameRules.DROP
             if (decision == FrameRules.STORE) return@synchronized FrameRules.STORE
+            if (inflight > 0) return@synchronized FrameRules.DROP
             pendingSpoken = ""
             inflight += 1
             val useMode = if (spoken.isNotEmpty()) "precise" else "live"
-            thread(name = "hub-infer") { infer(jpeg, spoken, useMode) }
+            if (!submitInfer(jpeg, spoken, useMode)) {
+                inflight = (inflight - 1).coerceAtLeast(0)
+                return@synchronized FrameRules.DROP
+            }
             FrameRules.FORWARD
         }
         return when (action) {
@@ -188,14 +229,21 @@ class HubServer(
         }
         if (spoken.isEmpty()) return json(400, """{"error":"没听清"}""")
         return synchronized(lock) {
-            val jpeg = latest
+            val jpeg = freshFrame()
             if (jpeg == null) {
                 pendingSpoken = spoken
                 json(409, """{"error":"还没看到画面"}""")
+            } else if (inflight > 0) {
+                pendingSpoken = spoken
+                json(202, """{"status":"queued"}""")
             } else {
                 inflight += 1
-                thread(name = "hub-infer") { infer(jpeg, spoken, "precise") }
-                json(202, """{"status":"forward"}""")
+                if (!submitInfer(jpeg, spoken, "precise")) {
+                    inflight = (inflight - 1).coerceAtLeast(0)
+                    json(429, """{"error":"识别服务正忙"}""")
+                } else {
+                    json(202, """{"status":"forward"}""")
+                }
             }
         }
     }
@@ -289,7 +337,7 @@ class HubServer(
         val mm = parseMm(body) ?: return json(400, """{"error":"需要 1 到 8000 的毫米数"}""")
         synchronized(lock) {
             tofMm = mm
-            tofAt = System.currentTimeMillis()
+            tofAt = System.nanoTime()
         }
         return json(200, """{"status":"ok","mm":$mm}""")
     }
@@ -312,8 +360,11 @@ class HubServer(
     }
 
     private fun currentTofField(): String {
-        val now = System.currentTimeMillis()
-        val reading = synchronized(lock) { tofMm to (now - tofAt) }
+        val now = System.nanoTime()
+        val reading = synchronized(lock) {
+            val ageMs = if (tofAt == 0L) Long.MAX_VALUE else TimeUnit.NANOSECONDS.toMillis(now - tofAt)
+            tofMm to ageMs
+        }
         return FrameRules.freshTofMm(reading.first, reading.second)
     }
 
@@ -352,7 +403,9 @@ class HubServer(
                     useMode, allow, nextSpeech, nextDecision, nextTask, nextRisk, nextDirection, nextError,
                 )
             }
-            onStatus(if (nextError.isNotEmpty()) nextError else nextSpeech.ifEmpty { "这一帧没有要说的话" })
+            if (running.get()) {
+                onStatus(if (nextError.isNotEmpty()) nextError else nextSpeech.ifEmpty { "这一帧没有要说的话" })
+            }
             return snapshot
         } catch (error: Exception) {
             val message = error.message ?: "识别失败"
@@ -364,7 +417,7 @@ class HubServer(
                 speech = ""
                 resultJson(useMode, false, "", "", "", "", "", message)
             }
-            onStatus(message)
+            if (running.get()) onStatus(message)
             return snapshot
         } finally {
             finishInference()
@@ -373,15 +426,17 @@ class HubServer(
 
     private fun finishInference() {
         val follow = synchronized(lock) {
-            inflight--
+            inflight = (inflight - 1).coerceAtLeast(0)
             val frame = latest
-            if (inflight != 0 || frame == null || pendingSpoken.isEmpty()) return
+            if (!running.get() || inflight != 0 || frame == null || pendingSpoken.isEmpty()) return
             (frame to pendingSpoken).also {
                 pendingSpoken = ""
-                inflight++
+                inflight += 1
             }
         }
-        thread(name = "hub-infer") { infer(follow.first, follow.second, "precise") }
+        if (!submitInfer(follow.first, follow.second, "precise")) {
+            synchronized(lock) { inflight = (inflight - 1).coerceAtLeast(0) }
+        }
     }
 
     private fun postInfer(jpeg: ByteArray, spoken: String, useMode: String, web: Boolean = false): String {
@@ -430,7 +485,7 @@ class HubServer(
 
     private fun statusJson(): String {
         synchronized(lock) {
-            val age = if (tofAt == 0L) -1L else System.currentTimeMillis() - tofAt
+            val age = if (tofAt == 0L) -1L else TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - tofAt)
             val fresh = FrameRules.freshTofMm(tofMm, age)
             return JSONObject()
                 .put("has_frame", latest != null)
@@ -446,7 +501,10 @@ class HubServer(
     }
 
     private fun looksLikeJpeg(body: ByteArray): Boolean {
-        return body.size > 3 && body[0] == 0xFF.toByte() && body[1] == 0xD8.toByte()
+        if (body.size < 4 || body[0] != 0xFF.toByte() || body[1] != 0xD8.toByte()) return false
+        var end = body.size
+        while (end > 2 && body[end - 1] == 0.toByte()) end--
+        return end >= 4 && body[end - 2] == 0xFF.toByte() && body[end - 1] == 0xD9.toByte()
     }
 
     private fun extractJpeg(body: ByteArray, contentType: String): ByteArray? {
@@ -494,7 +552,7 @@ class HubServer(
         }
     }
 
-    private fun readExact(input: BufferedInputStream, length: Int): ByteArray {
+    private fun readExact(input: BufferedInputStream, length: Int): ByteArray? {
         val out = ByteArray(length)
         var offset = 0
         while (offset < length) {
@@ -502,7 +560,7 @@ class HubServer(
             if (count < 0) break
             offset += count
         }
-        return if (offset == length) out else out.copyOf(offset)
+        return if (offset == length) out else null
     }
 
     private fun text(code: Int, message: String) = bytesResponse(code, "text/plain; charset=utf-8", message.toByteArray())

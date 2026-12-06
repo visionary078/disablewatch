@@ -76,7 +76,8 @@
           resolve(played);
         };
         // Some engines never signal completion after autoplay denial or audio focus loss.
-        current = { id, finish, timer: setTimeout(cancel, text === words.welcome ? 48000 : 3000) };
+        const timeoutMs = text === words.welcome ? 48000 : Math.max(4000, text.length * 420);
+        current = { id, finish, timer: setTimeout(cancel, timeoutMs) };
         try {
           if (native?.speakGuide) native.speakGuide(text, id);
           else {

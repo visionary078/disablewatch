@@ -1,11 +1,13 @@
 import unittest
+from unittest.mock import patch
 
 try:
     from fastapi.testclient import TestClient
 except ImportError:  # pragma: no cover - environment without FastAPI
     TestClient = None
 
-from minicpmo_runner import MiniCPMOAccessibilityRunner
+from minicpmo_runner import InferenceResult, MiniCPMOAccessibilityRunner
+from services.task_memory import TaskMemoryStore
 
 if TestClient is not None:
     from server import create_app
@@ -142,6 +144,22 @@ class ServerMiniProgramTests(unittest.TestCase):
         redirect = self.client.get("/glasses", follow_redirects=False)
         self.assertIn(redirect.status_code, (301, 302, 307, 308))
 
+    def test_roadshow_page_and_print_poster_are_public(self):
+        redirect = self.client.get("/roadshow", follow_redirects=False)
+        self.assertEqual(redirect.status_code, 307)
+        self.assertEqual(redirect.headers["location"], "/roadshow/")
+        page = self.client.get("/roadshow/")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("手机取景手势区", page.text)
+        poster = self.client.get("/roadshow/poster.pdf")
+        self.assertEqual(poster.status_code, 200)
+        self.assertIn("application/pdf", poster.headers["content-type"])
+        self.assertTrue(poster.content.startswith(b"%PDF-"))
+        poster_image = self.client.get("/roadshow/poster.png")
+        self.assertEqual(poster_image.status_code, 200)
+        self.assertIn("image/png", poster_image.headers["content-type"])
+        self.assertTrue(poster_image.content.startswith(b"\x89PNG\r\n\x1a\n"))
+
     def test_glasses_look_page_is_served(self):
         page = self.client.get("/glasses/look.html")
         self.assertEqual(page.status_code, 200)
@@ -168,6 +186,50 @@ class ServerMiniProgramTests(unittest.TestCase):
         task = response.json()["task"]
         self.assertEqual(task["session_id"], "glasses-demo")
         self.assertEqual(task["client"], "glasses")
+
+
+class LiveInferenceTests(unittest.TestCase):
+    def setUp(self):
+        self.runner = MiniCPMOAccessibilityRunner(mock=True)
+        self.runner.load()
+        self.client = TestClient(create_app(self.runner, app_token="secret", task_store=TaskMemoryStore()))
+
+    def infer_live(self, session_id, parsed, spoken_text=""):
+        with patch.object(self.runner, "infer_image", return_value=InferenceResult("", 0, parsed=parsed)):
+            response = self.client.post(
+                "/infer",
+                files={"image": ("scene.jpg", b"fake-jpeg", "image/jpeg")},
+                data={"session_id": session_id, "mode": "live", "spoken_text": spoken_text},
+                headers={"X-App-Token": "secret"},
+            )
+        self.assertEqual(response.status_code, 200)
+        return response.json()
+
+    def test_high_risk_frame_keeps_its_warning_and_current_direction(self):
+        self.infer_live("live-warning", {"direction": "右侧", "speech": "目标在右侧。"})
+        warning = "注意，当前画面可能存在较高风险。未能确认目标。"
+        body = self.infer_live("live-warning", {"direction": "未确定", "risk_level": "high", "speech": warning})
+        self.assertEqual(body["result"]["direction"], "未确定")
+        self.assertTrue(body["result"]["speech"].startswith("注意"))
+        self.assertIn("先停下", body["result"]["speech"])
+        self.assertNotIn("目标在右侧", body["result"]["speech"])
+        self.assertEqual(body["result"]["action"], body["result"]["speech"])
+
+    def test_previous_direction_cannot_complete_a_search(self):
+        first = self.infer_live("live-found", {"direction": "右侧", "confidence": "low"}, "帮我找可乐")
+        self.assertFalse(first["task"]["found"])
+        current = {"direction": "未确定", "confidence": "medium", "anchor": "货架"}
+        body = self.infer_live("live-found", current)
+        self.assertEqual(body["result"]["direction"], "未确定")
+        self.assertFalse(body["task"]["found"])
+        self.assertEqual(body["task"]["intent"], "find_product")
+        self.assertTrue(body["sensors"]["tof"])
+
+    def test_high_risk_warning_is_not_replayed_on_a_later_frame(self):
+        self.infer_live("live-warning-stale", {"direction": "右侧", "risk_level": "high", "speech": "注意右侧有台阶。"})
+        body = self.infer_live("live-warning-stale", {"direction": "未确定", "risk_level": "low", "speech": "方向未确定。"})
+        self.assertEqual(body["result"]["direction"], "未确定")
+        self.assertEqual(body["result"]["speech"], "继续观察周围。")
 
 
 if __name__ == "__main__":

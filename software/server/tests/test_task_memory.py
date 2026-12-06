@@ -1,8 +1,12 @@
 import os
 import tempfile
 import unittest
+from contextlib import closing
+from pathlib import Path
+from unittest.mock import patch
 
 from services.task_memory import (
+    TTL_SECONDS,
     TaskMemory,
     TaskMemoryStore,
     apply_revision,
@@ -99,6 +103,20 @@ class TaskReviseTests(unittest.TestCase):
 
 
 class TaskStoreTests(unittest.TestCase):
+    def test_reopened_store_applies_expiry_on_first_read(self):
+        with tempfile.TemporaryDirectory() as directory:
+            db_path = str(Path(directory) / "tasks.sqlite")
+            with closing(TaskMemoryStore(db_path)) as store:
+                with patch("services.task_memory.time.time", return_value=1000):
+                    store.save(TaskMemory(session_id="expired", main_task="找雪碧"))
+                with patch("services.task_memory.time.time", return_value=1001):
+                    store.save(TaskMemory(session_id="fresh", main_task="找可乐"))
+
+            with closing(TaskMemoryStore(db_path)) as reopened:
+                with patch("services.task_memory.time.time", return_value=1001 + TTL_SECONDS):
+                    self.assertIsNone(reopened.get("expired"))
+                    self.assertEqual(reopened.get("fresh").main_task, "找可乐")
+
     def test_sqlite_roundtrip(self):
         handle = tempfile.NamedTemporaryFile(delete=False, suffix=".sqlite")
         handle.close()

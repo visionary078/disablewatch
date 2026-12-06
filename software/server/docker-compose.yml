@@ -8,9 +8,6 @@ services:
       - "127.0.0.1:8000:8000"
     env_file:
       - .env
-    environment:
-      MODEL_API_BASE_URL: ${MODEL_API_BASE_URL:-https://api.xiaomimimo.com/v1}
-      MODEL_NAME: ${MODEL_NAME:-mimo-v2.5}
     healthcheck:
       test:
         [

@@ -7,7 +7,7 @@
   const talkEl = document.getElementById("talk");
   const settingsEl = document.getElementById("settings");
   const apiEl = document.getElementById("api");
-  const voice = { recording: false, recorder: null, chunks: [], stream: null, audio: null, browser: null, browserText: "", speakToken: 0 };
+  const voice = { recording: false, starting: false, busy: false, turn: 0, recorder: null, chunks: [], stream: null, audio: null, browser: null, browserText: "", speakToken: 0 };
   const ttsCache = new Map();
 
   function userId() {
@@ -97,6 +97,7 @@
         await playSpeech(cached);
         return;
       } catch (error) {
+        if (token !== voice.speakToken) return;
         /* 缓存播不出来时再向服务要一次 */
       }
     }
@@ -108,8 +109,9 @@
       });
       if (token !== voice.speakToken) return;
       if (!response.ok) throw new Error("tts");
-      const url = URL.createObjectURL(await response.blob());
+      const blob = await response.blob();
       if (token !== voice.speakToken) return;
+      const url = URL.createObjectURL(blob);
       rememberSpeech(spoken, url);
       await playSpeech(url);
     } catch (error) {
@@ -166,6 +168,12 @@
     }
   }
 
+  function extractError(payload, fallback) {
+    const detail = payload && payload.detail;
+    if (detail && typeof detail === "object") return detail.message || fallback;
+    return detail || fallback;
+  }
+
   function startBrowserSpeech() {
     const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Rec) return;
@@ -173,12 +181,14 @@
     rec.lang = "zh-CN";
     rec.continuous = true;
     rec.interimResults = true;
+    rec._text = "";
     voice.browserText = "";
     rec.onresult = (event) => {
-      voice.browserText = Array.from(event.results)
+      rec._text = Array.from(event.results)
         .map((item) => item[0].transcript)
         .join("")
         .trim();
+      voice.browserText = rec._text;
     };
     rec.onerror = () => {};
     voice.browser = rec;
@@ -200,7 +210,7 @@
       }
     }
     return new Promise((resolve) => {
-      setTimeout(() => resolve(String(voice.browserText || "").trim()), 300);
+      setTimeout(() => resolve(String(rec ? rec._text : voice.browserText || "").trim()), 300);
     });
   }
 
@@ -217,11 +227,12 @@
     body.append("audio", wav, "speech.wav");
     const response = await fetch(`${apiBase()}/asr`, { method: "POST", body });
     const payload = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(payload.detail || "没听清");
+    if (!response.ok) throw new Error(extractError(payload, "没听清"));
     return String(payload.text || "").trim();
   }
 
-  async function handleSpoken(text) {
+  async function handleSpoken(text, turn) {
+    if (turn !== voice.turn) return;
     const line = String(text || "").trim().slice(0, 200);
     if (!line) {
       showSubtitle("没听清，请再说一次。");
@@ -235,7 +246,8 @@
       body: JSON.stringify({ user_id: userId(), text: line, notes: notes }),
     });
     const payload = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(payload.detail || "没听清");
+    if (turn !== voice.turn) return;
+    if (!response.ok) throw new Error(extractError(payload, "没听清"));
     if (payload.action === "ask") {
       const speech = String(payload.speech || "这24小时里还没记下这件事。");
       showSubtitle(speech);
@@ -248,68 +260,96 @@
   }
 
   async function startTalk() {
-    if (voice.recording) return;
+    if (voice.recording || voice.starting || voice.busy) return;
+    voice.starting = true;
+    voice.turn += 1;
     stopSpeak();
     voice.chunks = [];
     voice.browserText = "";
     try {
-      voice.stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-    } catch (error) {
-      showSubtitle("我听不见，请允许用麦克风。");
-      await speak("我听不见，请允许用麦克风。");
-      return;
-    }
-    if (!window.MediaRecorder) {
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      } catch (error) {
+        showSubtitle("我听不见，请允许用麦克风。");
+        await speak("我听不见，请允许用麦克风。");
+        return;
+      }
+      voice.stream = stream;
+      if (!window.MediaRecorder) {
+        startBrowserSpeech();
+        voice.recording = true;
+        talkEl.classList.add("recording");
+        talkEl.textContent = "说完再点一下";
+        showSubtitle("正在听。");
+        return;
+      }
+      try {
+        const mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus" : "";
+        voice.recorder = mime ? new MediaRecorder(voice.stream, { mimeType: mime }) : new MediaRecorder(voice.stream);
+        voice.recorder.ondataavailable = (event) => {
+          if (event.data && event.data.size) voice.chunks.push(event.data);
+        };
+        voice.recorder.start();
+      } catch (error) {
+        voice.recorder = null;
+        if (voice.stream) {
+          voice.stream.getTracks().forEach((track) => track.stop());
+          voice.stream = null;
+        }
+        showSubtitle("无法开始录音，请检查麦克风。");
+        await speak("无法开始录音，请检查麦克风。");
+        return;
+      }
       startBrowserSpeech();
       voice.recording = true;
       talkEl.classList.add("recording");
       talkEl.textContent = "说完再点一下";
       showSubtitle("正在听。");
-      return;
+    } finally {
+      voice.starting = false;
     }
-    const mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus" : "";
-    voice.recorder = mime ? new MediaRecorder(voice.stream, { mimeType: mime }) : new MediaRecorder(voice.stream);
-    voice.recorder.ondataavailable = (event) => {
-      if (event.data && event.data.size) voice.chunks.push(event.data);
-    };
-    voice.recorder.start();
-    startBrowserSpeech();
-    voice.recording = true;
-    talkEl.classList.add("recording");
-    talkEl.textContent = "说完再点一下";
-    showSubtitle("正在听。");
   }
 
   async function stopTalk() {
-    if (!voice.recording) return;
+    if (!voice.recording || voice.busy) return;
+    const turn = voice.turn;
     voice.recording = false;
+    voice.busy = true;
+    talkEl.disabled = true;
     talkEl.classList.remove("recording");
-    talkEl.textContent = "说话";
+    talkEl.textContent = "正在识别";
     showSubtitle("正在识别刚才的话。");
     const recorder = voice.recorder;
     voice.recorder = null;
-    const blob = await new Promise((resolve) => {
-      if (!recorder) {
-        resolve(new Blob());
-        return;
-      }
-      recorder.onstop = () => resolve(new Blob(voice.chunks, { type: recorder.mimeType || "audio/webm" }));
-      try {
-        recorder.stop();
-      } catch (error) {
-        resolve(new Blob());
-      }
-    });
-    if (voice.stream) {
-      voice.stream.getTracks().forEach((track) => track.stop());
-      voice.stream = null;
-    }
     try {
+      const blob = await new Promise((resolve) => {
+        if (!recorder) {
+          resolve(new Blob());
+          return;
+        }
+        recorder.onstop = () => resolve(new Blob(voice.chunks, { type: recorder.mimeType || "audio/webm" }));
+        try {
+          recorder.stop();
+        } catch (error) {
+          resolve(new Blob());
+        }
+      });
+      if (voice.stream) {
+        voice.stream.getTracks().forEach((track) => track.stop());
+        voice.stream = null;
+      }
       const text = await transcribe(blob);
-      await handleSpoken(text);
+      await handleSpoken(text, turn);
     } catch (error) {
-      showSubtitle(error.message || "没听清，请再说一次。");
-      await speak("没听清，请再说一次。");
+      if (turn === voice.turn) {
+        showSubtitle(error.message || "没听清，请再说一次。");
+        await speak("没听清，请再说一次。");
+      }
+    } finally {
+      voice.busy = false;
+      talkEl.disabled = false;
+      if (!voice.recording) talkEl.textContent = "说话";
     }
   }
 

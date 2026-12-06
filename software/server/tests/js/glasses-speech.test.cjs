@@ -38,13 +38,32 @@ function harness({touchDevice = false} = {}) {
   const nodes = new Map();
   const storage = new Map();
   const canvases = [];
+  let activeElement = null;
   let stops = 0, microphoneRequests = 0, intervals = 0;
   const node = id => {
-    if (!nodes.has(id)) nodes.set(id, {value: '', dataset: {}, textContent: '', clientWidth: 340,
-      listeners: new Map(), addEventListener(name, callback) {
-        const rows = this.listeners.get(name) || []; rows.push(callback); this.listeners.set(name, rows);
-      }, classList: {add() {}, remove() {}},
-      replaceChildren() {}, appendChild() {}, removeAttribute() {}, focus() {}});
+    if (!nodes.has(id)) {
+      const classes = new Set(['help-dialog','contact-settings','settings'].includes(id) ? ['hidden'] : []);
+      const inputs = ['contact-name','contact-phone','token-input'];
+      const buttons = ['open-camera','talk-btn','contact-help','open-contact-settings','save-contact','clear-contact',
+        'close-contact','help-voice','cancel-help','resume-help','precise-btn','stop-btn'];
+      const tagName = inputs.includes(id) ? 'INPUT' : buttons.includes(id) ? 'BUTTON' : id === 'confirm-help' ? 'A' : 'DIV';
+      const element = {id, tagName, value: '', dataset: {}, textContent: '', clientWidth: 340, hidden: false, disabled: false,
+        listeners: new Map(), addEventListener(name, callback) {
+          const rows = this.listeners.get(name) || []; rows.push(callback); this.listeners.set(name, rows);
+        }, classList: {add(name) {classes.add(name);}, remove(name) {classes.delete(name);}, contains(name) {return classes.has(name);}},
+        closest(selector) {
+          if (selector === '.hidden') return classes.has('hidden') ? this : null;
+          if (selector.includes('[role="dialog"]') && this.role === 'dialog') return this;
+          if (selector.includes('button') && this.tagName === 'BUTTON') return this;
+          if (selector.includes('a') && this.tagName === 'A') return this;
+          if (selector.includes('input') && this.tagName === 'INPUT') return this;
+          return null;
+        },
+        querySelectorAll() {return this.focusables || [];},
+        contains(target) {return target === this || (this.focusables || []).includes(target);},
+        replaceChildren() {}, appendChild() {}, removeAttribute() {}, focus() {activeElement = this;}};
+      nodes.set(id, element);
+    }
     return nodes.get(id);
   };
   class Recognition {
@@ -59,6 +78,8 @@ function harness({touchDevice = false} = {}) {
     },
     fetch: async () => ({ok: false, json: async () => ({})}),
     document: {getElementById: node, addEventListener() {}, body: node('body'),
+      get activeElement() {return activeElement || node('body');},
+      get documentElement() {return node('documentElement');},
       createElement: tag => {const canvas = {getContext: () => ({drawImage() {}}), toBlob: fn => fn({})};
         if (tag === 'canvas') canvases.push(canvas); return canvas;}},
     window: {...(touchDevice ? {ontouchstart:null} : {}), addEventListener() {}, SpeechRecognition: Recognition},
@@ -71,12 +92,12 @@ function harness({touchDevice = false} = {}) {
   let source = fs.readFileSync(path.join(__dirname, '../../static/glasses/app.js'), 'utf8');
   // Disable only automatic page startup; exercise the original closure functions.
   source = source.replace(/  readStoredNotes\(\);\r?\n  setMode\("idle"\);[\s\S]*?if \(assignedTask\(\)\) \{[\s\S]*?\r?\n  \}/, '');
-  source = source.replace(/\}\)\(\);\s*$/, 'globalThis.api = {help, requestHelp, closeHelp, confirmHelp, handleHelpCommand, state, startBrowserSpeech, endTalk, finishTalk, transcribeRecording, reportSpeechFailure, cancelTask, captureAndInfer, grabFrame, speak, startLiveTimer, stopLiveTimer, handlePayload, enterVisionMode, exitToIdle, runPreciseConfirm, handleGestureSwipe, beginTalk, setMode};})();');
+  source = source.replace(/\}\)\(\);\s*$/, 'globalThis.api = {help, requestHelp, closeHelp, closeContactSettings, confirmHelp, handleHelpCommand, state, startBrowserSpeech, endTalk, finishTalk, transcribeRecording, reportSpeechFailure, cancelTask, captureAndInfer, grabFrame, speak, startLiveTimer, stopLiveTimer, handlePayload, enterVisionMode, exitToIdle, runPreciseConfirm, handleGestureSwipe, beginTalk, setMode, onKeyDown, showContactSettings};})();');
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../../static/glasses/assist.js"), "utf8"), context);
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../../static/glasses/shared/voice-guide.js"), "utf8"), context);
   context.AbortController = AbortController;
   vm.runInNewContext(source, context);
-  return {...context.api, timers, canvases, node, setFetch: fn => {context.fetch = fn;}, stops: () => stops,
+  return {...context.api, timers, canvases, node, activeElement: () => context.document.activeElement, setFetch: fn => {context.fetch = fn;}, stops: () => stops,
     microphoneRequests: () => microphoneRequests, intervals: () => intervals,
     setGetUserMedia: fn => {context.navigator.mediaDevices.getUserMedia = fn;},
     setAudioContext: ctor => {context.AudioContext = ctor;},
@@ -93,6 +114,88 @@ function harness({touchDevice = false} = {}) {
       context.window.speechSynthesis = {cancel() {}, getVoices:()=>[{lang:'zh-CN'}],speak:fn};
     }};
 }
+
+test('glasses controls include an accessible heading and explicit actions while keeping pinch zoom available', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../../static/glasses/index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '../../static/glasses/style.css'), 'utf8');
+  assert.match(html, /<h1 class="site-brand">/);
+  assert.match(html, /<video[^>]*aria-hidden="true"/);
+  assert.match(html, /id="precise-btn"[^>]*>再看一眼/);
+  assert.match(html, /id="stop-btn"[^>]*>关闭识别/);
+  assert.match(css, /\.phone-screen \.gesture-hint\s*\{[^}]*font-size:\s*16px/s);
+  assert.match(css, /\.phone-screen\s*\{[^}]*touch-action:\s*manipulation/s);
+  assert.doesNotMatch(css, /\.camera-wrap \.gesture-surface\s*\{[^}]*touch-action:\s*none/s);
+});
+
+test('keyboard controls leave native buttons and text entry alone', () => {
+  const h = harness();
+  let prevented = 0;
+  h.onKeyDown({repeat: false, code: 'Space', target: h.node('contact-name'), preventDefault() {prevented++;}});
+  h.onKeyDown({repeat: false, code: 'Space', target: h.node('talk-btn'), preventDefault() {prevented++;}});
+  h.onKeyDown({repeat: false, code: 'Enter', target: h.node('open-camera'), preventDefault() {prevented++;}});
+  assert.equal(prevented, 0);
+  assert.equal(h.microphoneRequests(), 0);
+});
+
+test('native voice guide receives Escape before settings underneath it', () => {
+  const h = harness();
+  h.state.running = true;
+  h.setMode('vision');
+  const settings = h.node('settings');
+  settings.classList.remove('hidden');
+  const guide = h.node('voice-guide');
+  guide.open = true;
+  guide.close = () => {guide.open = false;};
+  h.onKeyDown({code: 'Escape', target: guide, preventDefault() {}});
+  assert.equal(guide.open, false);
+  assert.equal(settings.classList.contains('hidden'), false);
+  assert.equal(h.state.running, true);
+});
+
+test('precision and stop buttons follow the current recognition state', () => {
+  const h = harness();
+  const precise = h.node('precise-btn');
+  const stop = h.node('stop-btn');
+  h.state.running = true;
+  h.setMode('vision');
+  assert.equal(precise.hidden, false);
+  assert.equal(precise.disabled, false);
+  assert.equal(stop.hidden, false);
+  assert.equal(stop.disabled, false);
+  h.setMode('voice');
+  assert.equal(precise.disabled, true);
+  assert.equal(stop.disabled, false);
+  h.setMode('idle');
+  assert.equal(precise.hidden, true);
+  assert.equal(stop.hidden, true);
+  assert.equal(stop.disabled, true);
+});
+
+test('contact settings trap Tab, close on Escape, and return focus to the opener', () => {
+  const h = harness();
+  const opener = h.node('open-contact-settings');
+  const dialog = h.node('contact-settings');
+  const focusable = ['contact-name','contact-phone','save-contact','clear-contact','close-contact'].map(h.node);
+  dialog.focusables = focusable;
+  opener.focus();
+  h.showContactSettings();
+  assert.equal(h.activeElement(), focusable[0]);
+
+  let prevented = 0;
+  h.node('open-camera').focus();
+  h.onKeyDown({repeat: false, code: 'Tab', shiftKey: false, target: h.node('open-camera'), preventDefault() {prevented++;}});
+  assert.equal(h.activeElement(), focusable[0]);
+  focusable.at(-1).focus();
+  h.onKeyDown({repeat: false, code: 'Tab', shiftKey: false, target: focusable.at(-1), preventDefault() {prevented++;}});
+  assert.equal(h.activeElement(), focusable[0]);
+  h.onKeyDown({repeat: false, code: 'Tab', shiftKey: true, target: focusable[0], preventDefault() {prevented++;}});
+  assert.equal(h.activeElement(), focusable.at(-1));
+  assert.equal(prevented, 3);
+
+  h.onKeyDown({repeat: false, code: 'Escape', target: focusable.at(-1), preventDefault() {prevented++;}});
+  assert.equal(dialog.classList.contains('hidden'), true);
+  assert.equal(h.activeElement(), opener);
+});
 
 test('a cancelled recording decode error cannot stop a newer recording', async () => {
   const h = harness();
@@ -673,4 +776,125 @@ test('new danger interrupts a held live response and is not prefixed with search
   assert.equal(spoken.length,1);assert.match(spoken[0],/^注意/);
   h.handlePayload({status:'ok',speak:true,result:{speech:'注意，先停下。前方有台阶。',risk_level:'high',obstacles:['台阶'],direction:'正前方'},task:{}},'precise');
   assert.equal(spoken.length,1);
+});
+
+test('monitor pauses polling after 401 and resumes when save-token is clicked', async () => {
+  const nodes = new Map();
+  let saveClick;
+  let intervalFn;
+  let pollingRequests = 0;
+  let valid = false;
+  const node = id => {
+    if (!nodes.has(id)) nodes.set(id, {value: '', classList: {toggle() {}},
+      addEventListener(type, fn) { if (id === 'save-token' && type === 'click') saveClick = fn; },
+      querySelectorAll: () => []});
+    return nodes.get(id);
+  };
+  const html = fs.readFileSync(path.join(__dirname, '../../static/monitor/index.html'), 'utf8');
+  vm.runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1], {
+    document: {getElementById: node},
+    localStorage: {getItem: () => '', setItem() {}},
+    URL: {createObjectURL: () => 'blob:preview', revokeObjectURL() {}},
+    setInterval(fn) { intervalFn = fn; },
+    fetch: async (url) => {
+      pollingRequests++;
+      if (!valid) return {ok: false, status: 401, json: async () => ({detail: 'unauthorized'})};
+      return {ok: true, status: 200, json: async () => url.includes('events') ? {events: []} : {}};
+    },
+  });
+  await new Promise(setImmediate);
+  assert.equal(pollingRequests, 2);
+  assert.match(node('auth-status').textContent, /密码/);
+  intervalFn();
+  await new Promise(setImmediate);
+  assert.equal(pollingRequests, 2);
+  valid = true;
+  node('monitor-token').value = 'ok-secret';
+  saveClick();
+  await new Promise(setImmediate);
+  assert.equal(pollingRequests, 4);
+  assert.equal(node('auth-status').textContent, '');
+});
+
+test('voice-guide scales watchdog timeout beyond 3000ms for longer lighting cues', () => {
+  const timers = [];
+  const ctx = {
+    window: {addEventListener() {}, speechSynthesis: {cancel() {}, speak() {}}},
+    document: {hidden: false},
+    SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } },
+    setTimeout(fn, delay) { timers.push({fn, delay}); return timers.length; },
+    clearTimeout() {},
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../../static/glasses/shared/voice-guide.js'), 'utf8'), ctx);
+  const guide = ctx.VoiceGuide.create(() => true);
+  guide.say(ctx.VoiceGuide.words.dark);
+  assert.ok(timers[0].delay > 6000, `expected timeout > 6000ms, got ${timers[0].delay}`);
+});
+
+test('SOS from idle restores idle mode, clears stream tracks, and exitToIdle clears stale meta', async () => {
+  const h = harness();
+  h.readyMedia();
+  h.state.stream.getTracks = () => [];
+  h.state.running = true;
+  h.node('meta').textContent = '未确定 · 无法判断';
+  await h.exitToIdle({announce: false});
+  assert.equal(h.node('meta').textContent, '');
+
+  h.help.save('家人', '13800138000');
+  let stoppedTracks = 0;
+  h.setGetUserMedia(async () => ({
+    getAudioTracks: () => [{readyState: 'live', stop() { stoppedTracks++; }}],
+    getVideoTracks: () => [],
+    getTracks: () => [{stop() { stoppedTracks++; }}],
+  }));
+  h.requestHelp();
+  await h.beginTalk({holdToRelease: false});
+  assert.equal(h.state.mode, 'voice');
+  h.closeHelp();
+  assert.equal(h.state.mode, 'idle');
+  assert.equal(h.state.stream, null);
+  assert.ok(stoppedTracks >= 1);
+});
+
+test('phone page extracts message from structured ASR error object', async () => {
+  const nodes = new Map();
+  let clickHandler;
+  const node = id => {
+    if (!nodes.has(id)) nodes.set(id, {
+      value: '', textContent: '', hidden: false, disabled: false,
+      classList: {add() {}, remove() {}, toggle() {}},
+      addEventListener(type, fn) { if (id === 'talk' && type === 'click') clickHandler = fn; },
+    });
+    return nodes.get(id);
+  };
+  let rec;
+  class MockMediaRecorder {
+    static isTypeSupported() { return true; }
+    constructor() { this.mimeType = 'audio/webm'; rec = this; }
+    start() {}
+    stop() { this.onstop(); }
+  }
+  const phoneSrc = fs.readFileSync(path.join(__dirname, '../../static/phone/app.js'), 'utf8');
+  vm.runInNewContext(phoneSrc, {
+    document: {getElementById: node},
+    location: {origin: 'https://example.test'},
+    localStorage: {getItem: () => '', setItem() {}},
+    navigator: {mediaDevices: {getUserMedia: async () => ({getTracks: () => [{stop() {}}]})}},
+    window: {MediaRecorder: MockMediaRecorder, speechSynthesis: null},
+    MediaRecorder: MockMediaRecorder,
+    AudioContext: class { decodeAudioData() { throw new Error('skip'); } close() {} },
+    Blob: class {},
+    FormData: class { append() {} },
+    URL: {createObjectURL: () => '', revokeObjectURL() {}},
+    setTimeout: (fn) => { fn(); return 1; },
+    fetch: async (url) => url.endsWith('/asr')
+      ? {ok: false, status: 503, json: async () => ({detail: {code: 'asr_unavailable', message: '语音识别服务暂时不可用'}})}
+      : {ok: false, status: 500, json: async () => ({})},
+  });
+  clickHandler();
+  await new Promise(setImmediate);
+  clickHandler();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(node('subtitle').textContent, '语音识别服务暂时不可用');
+  assert.notEqual(node('subtitle').textContent, '[object Object]');
 });

@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f7f0e5">
+  <meta name="description" content="从货架前的一次寻找，了解面向盲人和低视力用户的视觉辅助项目「看见下一步」。">
+  <title>货架前的一次寻找｜看见下一步</title>
+  <link rel="icon" href="./assets/mark.png" type="image/png">
+  <link rel="stylesheet" href="./style.css">
+  <script src="./demo.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">跳到正文</a>
+  <header class="container mast">
+    <a class="brand" href="./index.html"><span>看见下一步</span><small lang="en">See Next Step</small></a>
+    <nav aria-label="页面导航">
+      <a href="#demo">软件体验</a>
+      <a href="#hardware">眼镜方案</a>
+      <a href="./poster.pdf">路演海报</a>
+    </nav>
+  </header>
+  <main id="main">
+    <section class="container feature" aria-labelledby="hero-title">
+      <div class="feature-text">
+        <p class="eyebrow">一次超市购物的情境演示</p>
+        <h1 id="hero-title">货架前，<br><em>「香蕉在哪？」</em></h1>
+        <p class="lead">看不清货架和价签时，先听到商品在哪一侧，寻找就有了方向。看见下一步为盲人和低视力用户设计，用眼镜或手机取景，把看到的信息转成一句语音提示。</p>
+        <a class="button primary" href="#viewfinder">试试手机上的滑动</a>
+      </div>
+      <figure class="feature-photo">
+        <div class="photo-frame"><img src="./assets/shelf.webp" width="960" height="640" alt="超市生鲜区的货架，香蕉挂在成排蔬果和价签上方。"></div>
+        <figcaption><span>超市生鲜区</span><span>取景示意</span></figcaption>
+      </figure>
+      <aside class="sample-quote" aria-label="模拟播报">
+        <span>模拟播报</span>
+        <blockquote>「香蕉在你正前方，挂在货架上方。」</blockquote>
+      </aside>
+    </section>
+
+    <section class="demo-band" id="demo" aria-labelledby="demo-title">
+      <div class="container demo-layout">
+        <div class="demo-copy">
+          <p class="eyebrow">手机软件体验</p>
+          <h2 id="demo-title">在取景画面上，<br>用手势说出目标。</h2>
+          <p>整块取景画面都能滑动。看不清小按钮位置时，手指可以从画面任意位置起滑，语音反馈会说明当前状态。</p>
+          <dl class="gesture-guide" id="gesture-guide">
+            <div><dt><span aria-hidden="true">↑</span>上滑</dt><dd>开启视觉识别。再上滑，精确确认。</dd></div>
+            <div><dt><span aria-hidden="true">←</span>左滑按住</dt><dd>进入语音识别。松手提交并返回视觉识别。</dd></div>
+            <div><dt><span aria-hidden="true">↓</span>下滑</dt><dd>关闭识别。</dd></div>
+          </dl>
+          <button class="button primary" id="speech-toggle" type="button" aria-pressed="false">开启演示播报</button>
+          <p class="speech-note" id="speech-note" role="status"></p>
+          <p class="assist-note">使用系统读屏时，可在取景器右上角「设置」使用带文字标签的按钮。</p>
+        </div>
+        <figure class="demo-stage">
+          <figcaption class="stage-label"><strong>手机取景器</strong><span>模拟画面与识别</span></figcaption>
+          <div class="phone" id="viewfinder" tabindex="0" role="group" aria-label="手机取景手势区" aria-describedby="gesture-guide demo-help" data-mode="off">
+            <img class="feed" src="./assets/shelf.webp" alt="">
+            <div class="camera-grid" aria-hidden="true"></div>
+            <div class="phone-top">
+              <span class="mode-label" id="mode-label">识别已关闭</span>
+              <button id="open-settings" class="phone-settings" type="button" aria-haspopup="dialog" aria-controls="settings">设置</button>
+            </div>
+            <div class="phone-bottom">
+              <section class="history" aria-labelledby="history-title">
+                <h3 id="history-title">指令</h3>
+                <p id="empty-history">语音指令会显示在这里。</p>
+                <ol id="command-history" hidden></ol>
+              </section>
+              <p id="phone-hint" class="phone-hint">在画面上滑，开始视觉识别</p>
+            </div>
+          </div>
+          <p class="demo-help" id="demo-help">在画面内滑动或拖动鼠标。也可用上下方向键与空格。</p>
+          <p class="sr-only" id="announcement" role="status" aria-atomic="true"></p>
+        </figure>
+      </div>
+    </section>
+    <section class="container moments" aria-labelledby="moments-title">
+      <div>
+        <p class="eyebrow">同一趟购物</p>
+        <h2 id="moments-title">从货架到收银台。</h2>
+      </div>
+      <dl class="moments-list">
+        <div><dt>找商品</dt><dd>说出想找的东西。识别结合当前画面，用正前方、左侧等相对方位提示。</dd></div>
+        <div><dt>读价签</dt><dd>对准价签再上滑确认。字太小或画面不清时，系统提示重新对准。</dd></div>
+        <div><dt>找收银台</dt><dd>换一句指令，继续寻找新的目标。遇到可能的风险时，先听到提醒。</dd></div>
+      </dl>
+    </section>
+    <section class="container hardware" id="hardware" aria-labelledby="hardware-title">
+      <figure class="hardware-image">
+        <img src="./assets/prototype.webp" width="1120" height="768" loading="lazy" alt="鼻梁附近设有镜头的眼镜，通过软线连接挂脖电池环。">
+        <figcaption>眼镜与挂脖电池 · 结构概念图</figcaption>
+      </figure>
+      <div>
+        <p class="eyebrow">佩戴与取景</p>
+        <h2 id="hardware-title">转向货架，<br>镜头也跟着转。</h2>
+        <p>镜头设在眼位附近，主要电池放在颈后。手机接收眼镜的画面，负责语音输入和播报。没有眼镜时，也可以用手机取景体验。</p>
+      </div>
+    </section>
+    <section class="container materials" aria-labelledby="materials-title">
+      <div><p class="eyebrow">路演资料</p><h2 id="materials-title">网站与海报</h2><p>软件演示可离线体验。实际使用中，导盲杖照常使用。</p></div>
+      <a class="button primary" href="./poster.pdf" download>下载 A3 海报</a>
+    </section>
+  </main>
+  <footer class="container site-footer">
+    <a href="https://github.com/visionary078/disablewatch">查看项目代码</a>
+    <a href="https://commons.wikimedia.org/wiki/File:Produce_displayed_for_sale_at_Syracuse_Cooperative_Market,_Salt_City_Market,_Syracuse,_New_York_-_20230309.jpg">取景照片 Andre Carrotflower · CC BY-SA 4.0（缩放与裁切）</a>
+  </footer>
+  <dialog id="settings" aria-labelledby="settings-title">
+    <form method="dialog">
+      <h2 id="settings-title">演示设置</h2>
+      <label class="scene-picker" for="scene">模拟语音指令
+        <select id="scene">
+          <option value="produce">帮我找香蕉</option>
+          <option value="price">读一下这个价签</option>
+          <option value="checkout">帮我找收银台</option>
+        </select>
+      </label>
+      <div class="dialog-actions">
+        <button type="button" class="button primary" id="toggle-vision">开启视觉识别</button>
+        <button type="button" class="button secondary" id="simulate-voice" disabled>模拟语音指令</button>
+        <button type="button" class="button secondary" id="confirm-view" disabled>精确确认</button>
+      </div>
+      <button class="button secondary" type="submit" autofocus>关闭设置</button>
+    </form>
+  </dialog>
+</body>
+</html>

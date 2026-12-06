@@ -6,6 +6,7 @@
 import re
 from typing import Any, Dict
 
+from services.long_memory import is_cancel
 from services.utterance import is_answer_question, object_location_target
 
 FAMILIES = (
@@ -17,7 +18,7 @@ FAMILIES = (
     ("标签", re.compile(r"标签|上面写|写着什么|净含量|规格")),
 )
 NOT_DETAIL = re.compile(
-    r"障碍|台阶|安全|危险|能不能走|路面|"
+    r"障碍|台阶|安全|危险|能不能走|路面|过马路|过街|红绿灯|路口|车辆|马路|"
     r"天气|新闻|你好|谢谢|再见|怎么走|往左|往右|往哪|帮我找|找一下|在哪里|哪里有|看到了吗|找到了没|找到没"
 )
 QUESTION = re.compile(r"什么|哪|多少|是不是|有没有|怎么")
@@ -28,14 +29,16 @@ FILLER = re.compile(r"^(请|帮我|帮忙|看看|看一下|问一下|告诉我|�
 
 def detail_topic(text: str) -> str:
     spoken = str(text or "").strip()
-    if not spoken:
+    if not spoken or is_cancel(spoken):
         return ""
     if is_answer_question(spoken) and re.search(r"为什么|什么意思|怎么回事|什么原因|什么叫", spoken):
+        return ""
+    if NOT_DETAIL.search(spoken):
         return ""
     for name, pattern in FAMILIES:
         if pattern.search(spoken):
             return name
-    if is_answer_question(spoken) or NOT_DETAIL.search(spoken) or object_location_target(spoken):
+    if is_answer_question(spoken) or object_location_target(spoken):
         return ""
     if re.search(r"找|买|拿", spoken) and not QUESTION.search(spoken):
         return ""

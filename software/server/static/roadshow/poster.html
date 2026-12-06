@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>货架前的一次寻找｜看见下一步 A3 海报</title>
+  <style>
+    @page { size: A3 portrait; margin: 0; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 22px/1.5 "Source Sans 3","Microsoft YaHei","PingFang SC",system-ui,sans-serif; color: #2c211b; background: #efe4d6; }
+    h1,h2,p,figure,blockquote,dl,dd,ol { margin: 0; }
+    h1,h2,blockquote { font-family: "Noto Serif SC","Songti SC",SimSun,Georgia,serif; font-weight: 750; }
+    img { display: block; }
+    a { color: #753024; text-underline-offset: 3px; }
+    .poster { width: 297mm; height: 420mm; margin-inline: auto; background:#f8f1e7; padding:44px 59px 46px; display:grid; grid-template-rows:auto auto 1fr auto auto; gap:25px; overflow:hidden; print-color-adjust:exact; -webkit-print-color-adjust:exact; }
+    .mast { display:flex; justify-content:space-between; align-items:end; border-bottom:1px solid #ad9a87; padding-bottom:17px; gap:20px; }
+    .mast strong { display:block; font:750 34px/1.12 "Noto Serif SC","Songti SC",SimSun,Georgia,serif; }
+    .mast small { display:block; font:italic 18px/1 "Instrument Serif",Georgia,serif; color:#604d40; margin-top:4px; }
+    .mast .who { color:#753024; font-size:20px; font-weight:750; }
+    .intro { display:grid; grid-template-columns:1.4fr .6fr; align-items:end; gap:32px; }
+    .kicker { color:#8d3b2e; font-size:17px; font-weight:760; letter-spacing:.075em; }
+    .intro h1 { font-size:89px; line-height:1.01; letter-spacing:-.072em; margin-top:12px; }
+    .intro h1 em { font-style:normal; color:#8d3b2e; }
+    .intro .sub { color:#594639; font-size:22px; line-height:1.57; border-left:2px solid #9f5541; padding-left:16px; }
+    .scene { display:grid; grid-template-rows:1fr auto; min-height:0; }
+    .spread { min-height:0; position:relative; overflow:hidden; border-radius:44% 44% 0 0 / 32% 32% 0 0; background:#bfa98d; isolation:isolate; }
+    .spread>img { position:absolute; z-index:-2; inset:0; width:100%; height:100%; object-fit:cover; object-position:45% 48%; filter:saturate(.91) sepia(.10); }
+    .spread::after { content:""; position:absolute; inset:0; z-index:-1; background:linear-gradient(90deg,#2c1a1496,transparent 45%,#2c1a1425); }
+    .quote { position:absolute; inset:auto auto 24px 23px; width:51%; background:#f9efe3; padding:15px 21px 17px; }
+    .quote small { color:#8d3b2e; font-weight:730; font-size:16px; }
+    .quote blockquote { font-size:31px; line-height:1.26; margin-top:6px; }
+    .phone { position:absolute; inset:auto 35px 25px auto; width:264px; height:430px; border:6px solid #1d1722; border-radius:25px; overflow:hidden; box-shadow:0 0 0 1px #f2e6ef,0 14px 28px #1a110e8a; color:#fff6ff; isolation:isolate; }
+    .phone img { position:absolute; inset:0; z-index:-2; width:100%; height:100%; object-fit:cover; object-position:47% center; }
+    .phone::before { content:""; position:absolute; inset:0; z-index:-1; background:linear-gradient(180deg,#100c18bf,transparent 27%,transparent 50%,#170f22ef 94%); }
+    .phone-top { position:absolute; inset:10px 10px auto; display:flex; justify-content:space-between; }
+    .phone-top span { border:1px solid #c1afce; border-radius:999px; background:#23182d; font-weight:720; font-size:15px; padding:3px 6px; }
+    .phone-top span:first-child::before { content:""; display:inline-block; width:7px; height:7px; border-radius:100%; background:#a6f4d5; margin-right:5px; vertical-align:.07em; }
+    .phone-body { position:absolute; inset:auto 10px 12px; display:grid; gap:8px; }
+    .commands { border:1px solid #bcacd0; border-radius:10px; font-size:17px; line-height:1.45; background:#23182eeb; padding:7px 8px; }
+    .commands .title { color:#f2d8ff; font-size:15px; margin-bottom:3px; }
+    .commands ol { list-style:none; padding:0; font-weight:700; }
+    .commands li { padding:1px 5px; }
+    .commands li:first-child { background:#ebd6f8; color:#281737; border-radius:4px; }
+    .heard { display:block; background:#23182e; padding:4px 6px; border:1px solid #baaace; border-radius:6px; text-align:center; font-size:14px; }
+    figcaption { padding-top:7px; color:#594639; font-size:15px; }
+    .scene figcaption { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 20px; }
+    .how { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:15px; border-top:1px solid #ad9a87; padding-top:17px; }
+    .how div { border-left:2px solid #8d3b2e; padding-left:11px; }
+    .how dt { display:flex; align-items:center; gap:9px; color:#69291e; font-weight:760; font-size:23px; }
+    .how dt span { display:inline-grid; place-items:center; width:31px; height:31px; background:#ecdfd1; font:730 21px/1 "Segoe UI Symbol",sans-serif; }
+    .how dd { color:#594639; margin-top:5px; font-size:19px; line-height:1.38; }
+    .foot { display:grid; grid-template-columns:156px 1fr; gap:17px; align-items:center; border-top:1px solid #ad9a87; padding-top:12px; }
+    .foot img { width:156px; height:104px; object-fit:contain; background:#e7d9c8; }
+    .foot h2 { font-size:25px; line-height:1.1; }
+    .foot p { color:#594639; font-size:16px; line-height:1.42; margin-top:5px; }
+    .foot a { display:inline-block; font-size:15px; margin-top:4px; }
+  </style>
+</head>
+<body>
+  <main class="poster">
+    <header class="mast"><div><strong>看见下一步</strong><small lang="en">See Next Step</small></div><p class="who">面向盲人和低视力用户的随身视觉辅助</p></header>
+    <section class="intro" aria-label="海报主题">
+      <div><p class="kicker">一次超市购物的情境演示</p><h1>货架前，<br><em>「香蕉在哪？」</em></h1></div>
+      <p class="sub">整块取景画面都能滑动。手指从画面任意位置起滑，语音提示会说明识别状态和物品方位。</p>
+    </section>
+    <figure class="scene">
+      <div class="spread">
+        <img src="./assets/shelf.webp" alt="超市生鲜区，香蕉挂在成排的蔬果和价签上方。">
+        <div class="quote"><small>模拟播报</small><blockquote>「香蕉在你正前方，<br>挂在货架上方。」</blockquote></div>
+        <div class="phone" aria-label="手机软件界面示意">
+          <img src="./assets/shelf.webp" alt="">
+          <div class="phone-top"><span>视觉识别中</span><span>设置</span></div>
+          <div class="phone-body">
+            <div class="commands"><p class="title">指令</p><ol><li>寻找香蕉</li><li>识别价签</li><li>寻找收银台</li></ol></div>
+            <p class="heard">听到「帮我找香蕉」</p>
+          </div>
+        </div>
+      </div>
+      <figcaption><span>超市生鲜区 · 软件界面示意</span><span><a href="https://commons.wikimedia.org/wiki/File:Produce_displayed_for_sale_at_Syracuse_Cooperative_Market,_Salt_City_Market,_Syracuse,_New_York_-_20230309.jpg">照片 Andre Carrotflower</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>（裁切）</span></figcaption>
+    </figure>
+    <dl class="how" aria-label="软件手势">
+      <div><dt><span aria-hidden="true">↑</span>上滑</dt><dd>开启视觉识别。<br>再上滑，精确确认。</dd></div>
+      <div><dt><span aria-hidden="true">←</span>左滑按住</dt><dd>进入语音识别。<br>松手提交并返回。</dd></div>
+      <div><dt><span aria-hidden="true">↓</span>下滑</dt><dd>关闭识别。</dd></div>
+    </dl>
+    <footer class="foot">
+      <img src="./assets/prototype.webp" alt="带眼位摄像头的眼镜与挂脖电池环">
+      <div><h2>眼位镜头 · 挂脖供电</h2><p>结构概念图。手机负责语音输入与播报。导盲杖照常使用。</p><a href="https://github.com/visionary078/disablewatch">github.com/visionary078/disablewatch</a></div>
+    </footer>
+  </main>
+</body>
+</html>

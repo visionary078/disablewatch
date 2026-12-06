@@ -7,7 +7,7 @@ import re
 import sqlite3
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Dict, List, Optional
 
 INTENT_PATTERNS = (
@@ -108,22 +108,24 @@ class TaskMemoryStore:
             self._cleanup_locked(now)
             item = self._memory.get(sid)
             if item is None and self._conn is not None:
-                item = self._load_locked(sid)
+                item = self._load_locked(sid, now)
                 if item:
                     self._memory[sid] = item
-            return item
+            return replace(item, utterances=list(item.utterances)) if item else None
 
     def save(self, memory: TaskMemory) -> None:
         now = time.time()
         memory.updated_at = now
         memory.utterances = list(memory.utterances or [])[-MAX_UTTERANCES:]
+        stored = replace(memory, utterances=list(memory.utterances))
         with self._lock:
-            self._memory[memory.session_id] = memory
+            self._cleanup_locked(now)
+            self._memory[stored.session_id] = stored
             if self._conn is not None:
                 self._conn.execute(
                     "INSERT OR REPLACE INTO task_memory "
                     "(session_id, payload_json, updated_at) VALUES (?, ?, ?)",
-                    (memory.session_id, json.dumps(memory.to_dict(), ensure_ascii=False), now),
+                    (stored.session_id, json.dumps(stored.to_dict(), ensure_ascii=False), now),
                 )
                 self._conn.commit()
 
@@ -134,19 +136,20 @@ class TaskMemoryStore:
                 self._conn = None
 
     def _cleanup_locked(self, now: float) -> None:
+        cutoff = now - TTL_SECONDS
         expired = [
             sid for sid, item in self._memory.items() if now - (item.updated_at or 0) > TTL_SECONDS
         ]
         for sid in expired:
             self._memory.pop(sid, None)
-            if self._conn is not None:
-                self._conn.execute("DELETE FROM task_memory WHERE session_id = ?", (sid,))
-        if expired and self._conn is not None:
-            self._conn.commit()
+        if self._conn is not None:
+            cur = self._conn.execute("DELETE FROM task_memory WHERE updated_at < ?", (cutoff,))
+            if expired or cur.rowcount:
+                self._conn.commit()
 
-    def _load_locked(self, session_id: str) -> Optional[TaskMemory]:
+    def _load_locked(self, session_id: str, now: Optional[float] = None) -> Optional[TaskMemory]:
         row = self._conn.execute(
-            "SELECT payload_json FROM task_memory WHERE session_id = ?",
+            "SELECT payload_json, updated_at FROM task_memory WHERE session_id = ?",
             (session_id,),
         ).fetchone()
         if not row:
@@ -157,6 +160,12 @@ class TaskMemoryStore:
             return None
         if not isinstance(data, dict):
             return None
+        clock = time.time() if now is None else now
+        updated_at = float(data.get("updated_at") or row[1] or 0)
+        if clock - updated_at > TTL_SECONDS:
+            self._conn.execute("DELETE FROM task_memory WHERE session_id = ?", (session_id,))
+            self._conn.commit()
+            return None
         return TaskMemory(
             session_id=session_id,
             intent=str(data.get("intent") or "general_help"),
@@ -164,7 +173,7 @@ class TaskMemoryStore:
             main_task=str(data.get("main_task") or ""),
             question=str(data.get("question") or ""),
             utterances=list(data.get("utterances") or []),
-            updated_at=float(data.get("updated_at") or 0),
+            updated_at=updated_at,
             done=bool(data.get("done")),
             search_status=str(data.get("search_status") or "searching"),
         )
@@ -361,21 +370,24 @@ def revise_main_task(
 
     if refine_like or same_intent:
         intent = detected or prev_intent
-        merged_target = target or previous.target
-        main_task = _single_goal(previous.main_task)
         fresh_find = (
             detected == "find_product"
-            and re.search(r"找|买|拿", text)
+            and bool(re.search(r"找|买|拿", text))
             and not REFINE_RE.search(text)
         )
         if fresh_find:
             main_task = text[:24]
-            merged_target = target or _product_target(text)
-        question = (
-            f"{previous.question} 用户补充：{text}"
-            if previous.question
-            else build_question(intent, text, target=target)
-        )
+            merged_target = named or _product_target(text)
+            question = build_question(intent, text, target=merged_target)
+        else:
+            main_task = _single_goal(previous.main_task)
+            merged_target = named or previous.target or target
+            base_q = previous.question.split(" 用户补充：")[0] if previous.question else ""
+            question = (
+                f"{base_q} 用户补充：{text}"
+                if base_q
+                else build_question(intent, text, target=merged_target)
+            )
         return TaskRevision(
             decision="refine",
             intent=intent,

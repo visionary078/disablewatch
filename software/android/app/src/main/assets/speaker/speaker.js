@@ -343,9 +343,16 @@
   async function toWav(audio) {
     const context = new AudioContext();
     try {
-      const decoded = await context.decodeAudioData(await audio.arrayBuffer());
+      let decoded;
+      try {
+        decoded = await context.decodeAudioData(await audio.arrayBuffer());
+      } catch {
+        throw Error(cues.silence);
+      }
       const rate = 16000;
-      const offline = new OfflineAudioContext(1, Math.ceil(decoded.duration * rate), rate);
+      const frames = Math.ceil(decoded.duration * rate);
+      if (!Number.isFinite(frames) || frames <= 0) throw Error(cues.silence);
+      const offline = new OfflineAudioContext(1, frames, rate);
       const source = offline.createBufferSource();
       source.buffer = decoded;
       source.connect(offline.destination);

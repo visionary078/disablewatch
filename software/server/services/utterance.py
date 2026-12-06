@@ -119,6 +119,8 @@ def understand_speech(text: str, model_text: str = "") -> dict:
         return _pack(mapped, "model", target, summary)
     if is_answer_question(spoken):
         return _pack("", "rule", "", "")
+    if LIVE_INFO_RE.search(spoken):
+        return _pack("", "rule", "", "")
     ruled = detect_intent(spoken)
     if ruled in TASK_INTENTS:
         return _pack(ruled, "rule", "", "")
@@ -139,7 +141,7 @@ def has_explicit_intent(text: str) -> bool:
         return True
     if re.fullmatch(r"(?:前面|眼前|这里|路面)(?:有|有没有|是否有)(?:障碍|台阶|危险)(?:吗|么|呢)?", spoken):
         return True
-    if ANSWER_RE.search(spoken) or re.search(r"不是|不想|不要|别|如果|假如|药|刀|烫|漏电|受伤|安全|危险|马路|车辆", spoken):
+    if ANSWER_RE.search(spoken) or LIVE_INFO_RE.search(spoken) or re.search(r"不是|不想|不要|别|如果|假如|药|刀|烫|漏电|受伤|安全|危险|马路|车辆", spoken):
         return False
     return bool(re.match(r"^(?:请|麻烦)?(?:帮我|给我|我要|我想)?(?:找|寻找|看看|看一下|读一下).{1,20}$", spoken))
 

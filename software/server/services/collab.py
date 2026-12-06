@@ -1,6 +1,6 @@
 """两个模型怎么接同一会话。第一句看图，忙的时候新的一句交给模型二。"""
 
-CONFLICT_LINE = "左右对不上，先停一下，用盲杖探一下。"
+CONFLICT_LINE = "注意，左右对不上，先停一下，用盲杖探一下。"
 
 
 def select_route(primary_busy: bool, secondary_busy: bool, spoken: str, preferred: str = "model1") -> str:

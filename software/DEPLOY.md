@@ -1,6 +1,6 @@
 # 看见下一步：后端部署与小程序接入
 
-本项目现在用浏览器打开眼镜页，不再做微信小程序。
+项目提供浏览器眼镜页，也保留微信小程序的并排取景与大字辅助入口。
 
 - FastAPI 后端（[`server`](server)）：视觉模型网关、安全清洗、可选中文 TTS，并提供 `/glasses/`。
 
@@ -24,7 +24,7 @@
 cd software/server
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-server.txt
 cp .env.example .env
 ```
 
@@ -60,6 +60,7 @@ Description=See Next Step API
 After=network.target
 
 [Service]
+User=disablewatch
 WorkingDirectory=/opt/disablewatch/software/server
 EnvironmentFile=/opt/disablewatch/software/server/.env
 ExecStart=/opt/disablewatch/software/server/.venv/bin/python server.py --host 127.0.0.1 --port 8000
@@ -70,6 +71,8 @@ WantedBy=multi-user.target
 ```
 
 `.env` 使用 `KEY=value` 格式，不需要写 `export`。
+
+使用仓库提供的 systemd 服务前，需先创建 `disablewatch` 系统账号，并让该账号能读取代码、虚拟环境和 `.env`，且能写入任务数据库与配置的运行数据目录；不要把模型密钥写进公开文件。已有服务账号时可相应调整 `User`。
 
 ## 3. Nginx HTTPS 反代
 
@@ -105,7 +108,6 @@ sudo certbot --nginx -d your-domain.example
 ```bash
 curl https://your-domain.example/health
 curl -X POST https://your-domain.example/infer \
-  -H "X-App-Token: 你的业务口令" \
   -F "image=@software/server/examples/entrance_01.jpg" \
   -F "question=入口在哪个方向？请先提醒风险。" \
   -F "mode=precise"
@@ -127,15 +129,15 @@ curl -X POST https://your-domain.example/infer \
 
 ## 5. 接入小程序
 
-1. 用微信开发者工具打开本仓库根目录。
+1. 用微信开发者工具打开 `software/miniprogram`。
 2. 编译后进入「看见下一步」主页面。
 3. 点「设置」。
 4. 服务器地址填 `https://your-domain.example`（本地调试填 `http://127.0.0.1:8000`）。
-5. 业务口令填与服务器 `APP_TOKEN` 完全相同的值。
+5. 业务口令可留空；业务识别接口不再核对 `APP_TOKEN`。监控页和硬件测试链路仍独立鉴权，MCP 使用自己的调用者令牌。
 6. 模型配置名称可留空，或填 `primary` / `backup`。
 7. 点「保存设置」，再点「检查服务器」。
 8. 返回主页面，允许摄像头权限。
-9. 默认会开始实时辅助；也可点「精确确认」做一次高清识别。
+9. 点「开始实时辅助」后才开始识别；也可点「精确确认」做一次高清识别。
 
 接口对应关系：
 

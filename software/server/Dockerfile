@@ -7,7 +7,6 @@ RUN pip install --no-cache-dir \
     --timeout 120 \
     --retries 10 \
     -i https://mirrors.cloud.tencent.com/pypi/simple \
-    --trusted-host mirrors.cloud.tencent.com \
     -r requirements-server.txt
 
 COPY server.py minicpmo_runner.py model_api.py prompts.py model_profiles.json ./

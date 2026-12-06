@@ -147,6 +147,40 @@
         object-fit: contain;
         display: block;
       }
+      .frame-box img[hidden] {
+        display: none;
+      }
+      .auth-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 10px 14px;
+        margin-bottom: 14px;
+        font-size: 13px;
+      }
+      .auth-bar label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--muted);
+      }
+      .auth-bar input {
+        background: var(--panel-2);
+        color: var(--text);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 6px 10px;
+        font-size: 13px;
+      }
+      #auth-status {
+        margin: 0;
+        color: var(--warn);
+        font-size: 12.5px;
+      }
       .empty-frame {
         color: var(--muted);
         font-size: 13px;
@@ -271,6 +305,12 @@
         </div>
       </header>
 
+      <div class="auth-bar">
+        <label>使用密码 <input id="monitor-token" type="password" autocomplete="off" /></label>
+        <button id="save-token" type="button">连接</button>
+        <p id="auth-status" role="status"></p>
+      </div>
+
       <section class="kpis">
         <div class="kpi">
           <div class="kpi-label">视觉识别成功率</div>
@@ -355,21 +395,20 @@
       </section>
     </div>
 
-    <label>使用密码 <input id="monitor-token" type="password" autocomplete="off" /></label>
-    <button id="save-token" type="button">连接</button>
-    <p id="auth-status" role="status"></p>
     <script>
       (function () {
         const tokenInput = document.getElementById("monitor-token");
         tokenInput.value = localStorage.getItem("glassesToken") || "";
         let frameUrl = "";
         let frameRequest = 0;
+        let authBlocked = false;
         function authHeaders() {
           const token = tokenInput.value.trim();
           return token ? { "X-App-Token": token } : {};
         }
         document.getElementById("save-token").addEventListener("click", () => {
           localStorage.setItem("glassesToken", tokenInput.value.trim());
+          authBlocked = false;
           refresh();
         });
         let polling = true;
@@ -598,8 +637,10 @@
               fetch("/monitor/summary", { cache: "no-store", headers: authHeaders() }),
               fetch("/monitor/events?limit=60", { cache: "no-store", headers: authHeaders() }),
             ]);
+            const unauthorized = sRes.status === 401 || eRes.status === 401;
+            authBlocked = unauthorized;
             document.getElementById("auth-status").textContent =
-              sRes.status === 401 || eRes.status === 401 ? "请输入正确的使用密码后连接。" : "";
+              unauthorized ? "请输入正确的使用密码后连接。" : "";
             if (sRes.ok) renderSummary(await sRes.json());
             if (eRes.ok) {
               const data = await eRes.json();
@@ -615,7 +656,7 @@
 
         refresh();
         setInterval(() => {
-          if (polling) refresh();
+          if (polling && !authBlocked) refresh();
         }, 2000);
       })();
     </script>

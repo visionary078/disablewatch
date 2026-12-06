@@ -7,7 +7,7 @@ const { test } = require("node:test");
 const source = fs.readFileSync(path.join(__dirname, "../app/src/main/assets/speaker/speaker.js"), "utf8");
 const tick = () => new Promise(setImmediate);
 
-function openSpeaker({ waitForPermission = false, failPrecise = false, liveFrame = false, app } = {}) {
+function openSpeaker({ waitForPermission = false, failPrecise = false, liveFrame = false, app, duration = 1 } = {}) {
   const elements = new Map();
   const requests = [];
   const spoken = [];
@@ -45,7 +45,7 @@ function openSpeaker({ waitForPermission = false, failPrecise = false, liveFrame
     }
   }
   class AudioContext {
-    decodeAudioData() { return Promise.resolve({ duration: 1 }); }
+    decodeAudioData() { return Promise.resolve({ duration }); }
     close() { return Promise.resolve(); }
   }
   class OfflineAudioContext {
@@ -208,4 +208,16 @@ test("confirmation waits for the in-flight live frame and then resumes", async (
   assert.equal(requests.filter(({ url }) => url === "/precise").length, 1);
   assert.equal(surface.dataset.mode, "live");
   assert.equal(spoken.at(-1), "正在帮你找可乐。 已返回实时视觉识别。");
+});
+
+test("zero-duration recording reports localized silence instead of DOMException", async () => {
+  const { elements, requests, spoken } = openSpeaker({ duration: 0 });
+  const surface = elements.get("#viewfinder");
+  swipe(surface, 1, [200, 150]);
+  swipe(surface, 2, [60, 300], "hold");
+  await tick();
+  swipe(surface, 2, [60, 300], "release");
+  await tick();
+  assert.equal(requests.some(({ url }) => url === "/transcribe"), false);
+  assert.equal(spoken.at(-1), "未听到语音输入，请重新说话。");
 });

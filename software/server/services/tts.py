@@ -2,6 +2,7 @@
 
 import asyncio
 import io
+import os
 from collections import OrderedDict
 from typing import Awaitable, Callable, Optional
 
@@ -73,6 +74,16 @@ async def _edge_render(text: str) -> bytes:
     return audio
 
 
+async def _default_render(text: str) -> bytes:
+    if os.getenv("DOUBAO_API_KEY", "").strip():
+        from services.doubao_tts import synthesize
+        try:
+            return await asyncio.to_thread(synthesize, text)
+        except Exception as exc:
+            raise SpeechFailed("语音合成失败") from exc
+    return await _edge_render(text)
+
+
 async def synthesize_speech(
     text: str,
     cache: Optional[SpeechCache] = None,
@@ -85,23 +96,29 @@ async def synthesize_speech(
     hit = store.get(spoken)
     if hit is not None:
         return hit
-    produce = render or _edge_render
+    produce = render or _default_render
+    async def _synthesize_once() -> bytes:
+        try:
+            rendered = await asyncio.wait_for(produce(spoken), timeout=10.0)
+        except asyncio.TimeoutError as exc:
+            raise SpeechFailed("语音合成超时") from exc
+        if not rendered:
+            raise SpeechFailed("没有音频")
+        store.put(spoken, rendered)
+        return rendered
+
     async with store._gate:
         hit = store.get(spoken)
         if hit is not None:
             return hit
         task = store._inflight.get(spoken)
         if task is None:
-            task = asyncio.create_task(produce(spoken))
+            task = asyncio.create_task(_synthesize_once())
             store._inflight[spoken] = task
-    try:
-        audio = await task
-    finally:
-        async with store._gate:
-            current = store._inflight.get(spoken)
-            if current is task:
-                store._inflight.pop(spoken, None)
-    if not audio:
-        raise SpeechFailed("没有音频")
-    store.put(spoken, audio)
-    return audio
+
+            def _clear(_done: asyncio.Task) -> None:
+                if store._inflight.get(spoken) is task:
+                    store._inflight.pop(spoken, None)
+
+            task.add_done_callback(_clear)
+    return await asyncio.shield(task)

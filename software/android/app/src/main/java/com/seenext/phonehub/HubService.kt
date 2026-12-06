@@ -12,8 +12,14 @@ import android.os.IBinder
 class HubService : Service() {
     private var hub: HubServer? = null
     private var openedGateway = ""
+    @Volatile private var destroyed = false
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        destroyed = false
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
@@ -22,26 +28,33 @@ class HubService : Service() {
         val token = prefs.getString(EXTRA_TOKEN, "").orEmpty()
         val signature = "$apiKey|$cloud|$token"
         try {
-            startInForeground("正在等眼镜把画面送来")
+            postNotification("正在等眼镜把画面送来", foreground = true)
             if (hub == null || openedGateway != signature) {
                 hub?.stop()
                 hub = null
-                hub = HubServer(assets, apiKey, ::startInForeground, cloud, token).also { it.start() }
+                lateinit var created: HubServer
+                created = HubServer(assets, apiKey, { text ->
+                    if (!destroyed && hub === created) postNotification(text, foreground = false)
+                }, cloud, token)
+                hub = created
+                created.start()
                 openedGateway = signature
             }
         } catch (error: Exception) {
-            startInForeground("没听上 8788：${error.message ?: error.javaClass.simpleName}")
+            postNotification("没听上 8788：${error.message ?: error.javaClass.simpleName}", foreground = true)
         }
         return START_STICKY
     }
 
     override fun onDestroy() {
+        destroyed = true
         hub?.stop()
         hub = null
         super.onDestroy()
     }
 
-    private fun startInForeground(text: String) {
+    private fun postNotification(text: String, foreground: Boolean) {
+        if (destroyed) return
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) {
             val channel = NotificationChannel(CHANNEL, "接收摄像头", NotificationManager.IMPORTANCE_LOW)
@@ -53,6 +66,10 @@ class HubService : Service() {
             .setContentText(text)
             .setOngoing(true)
             .build()
+        if (!foreground) {
+            manager.notify(NOTIFICATION_ID, notification)
+            return
+        }
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {

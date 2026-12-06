@@ -1,0 +1,152 @@
+:root {
+  color-scheme: dark;
+  font-family: "Segoe UI", "PingFang SC", sans-serif;
+  background: #10141c;
+  color: #f4f7fb;
+}
+
+body {
+  margin: 0;
+  padding: 20px 16px 48px;
+}
+
+.top h1,
+.card h2,
+p {
+  margin: 0;
+}
+
+.brand {
+  color: #9fb0c8;
+  font-size: 0.9rem;
+}
+
+h1 {
+  margin: 4px 0 8px;
+  font-size: 1.8rem;
+}
+
+.lead,
+.hint,
+.note,
+.meta,
+footer p {
+  color: #b7c3d4;
+  line-height: 1.45;
+}
+
+main {
+  display: grid;
+  gap: 16px;
+  margin-top: 20px;
+}
+
+@media (min-width: 880px) {
+  main {
+    grid-template-columns: 1.1fr 0.9fr;
+    align-items: start;
+  }
+}
+
+.card,
+.settings {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 16px;
+  background: #1a2130;
+}
+
+.stage,
+img {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 12px;
+  background: #070b14;
+  object-fit: cover;
+}
+
+video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 12px;
+}
+
+.stage {
+  position: relative;
+  overflow: hidden;
+}
+
+.stage .note {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+}
+
+.speech {
+  font-size: 1.35rem;
+  line-height: 1.45;
+}
+
+.safety {
+  color: #d7e4ff;
+}
+
+label {
+  color: #c5d0e0;
+}
+
+input,
+button {
+  font: inherit;
+}
+
+input {
+  min-height: 48px;
+  border: 0;
+  border-radius: 12px;
+  padding: 0 12px;
+  background: #0d121b;
+  color: #f4f7fb;
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+  align-items: end;
+}
+
+.grow {
+  flex: 1;
+}
+
+button {
+  min-height: 48px;
+  border: 0;
+  border-radius: 12px;
+  padding: 0 14px;
+  background: #d7e4ff;
+  color: #10203a;
+  font-weight: 700;
+}
+
+button.holding {
+  background: #8eb0ff;
+}
+
+button.text {
+  background: transparent;
+  color: #d7e4ff;
+  justify-self: start;
+  padding: 0;
+}
+
+code {
+  color: #f4f7fb;
+}
+
+[hidden] {
+  display: none !important;
+}
