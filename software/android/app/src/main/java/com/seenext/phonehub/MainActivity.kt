@@ -31,6 +31,8 @@ class MainActivity : Activity() {
     private val pcm = ByteArrayOutputStream()
     private var audio: AudioRecord? = null
     private var tts: TextToSpeech? = null
+    private var foreground = false
+    private var voiceGeneration = 0L
     private var holding = false
     private var recognizing = false
     private var recording = false
@@ -66,6 +68,36 @@ class MainActivity : Activity() {
             }
             handler.postDelayed(this, 700)
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        foreground = true
+        HubVoiceBridge.onPress = { runOnUiThread { if (foreground) beginTalk() } }
+        HubVoiceBridge.onControl = { action -> runOnUiThread {
+            if (!foreground) return@runOnUiThread
+            when (action) {
+                "voice_start" -> { HubVoiceBridge.status = "正在使用手机麦克风"; beginTalk() }
+                "voice_stop" -> { if (holding) endTalk(); HubVoiceBridge.status = "手机正在转写语音" }
+                "power_off" -> { cancelHardwareTalk(); tts?.stop(); HubVoiceBridge.status = "已待机" }
+                "power_on" -> { HubVoiceBridge.status = "工作中：长按说话，双击精确识别" }
+                "precise_cancel" -> { tts?.stop() }
+            }
+        } }
+    }
+
+    override fun onPause() {
+        foreground = false
+        HubVoiceBridge.onPress = null; HubVoiceBridge.onControl = null
+        cancelHardwareTalk()
+        HubVoiceBridge.status = "手机应用不在前台，录音已暂停"
+        super.onPause()
+    }
+
+    private fun cancelHardwareTalk() {
+        voiceGeneration++; recognizing = false
+        holding = false; stopRecorder(); handler.removeCallbacks(tick)
+        if (::talk.isInitialized) talk.text = "点击说话"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -118,6 +150,7 @@ class MainActivity : Activity() {
             sayAloud("先允许麦克风，再点一下说。")
             return
         }
+        voiceGeneration++
         startHub(checkPage = false)
         tts?.stop()
         if (!startRecorder()) {
@@ -267,9 +300,11 @@ class MainActivity : Activity() {
         talk.text = "正在识别"
         speechView.text = "正在识别刚才的话。"
         val bytes = synchronized(pcm) { pcm.toByteArray() }
+        val generation = voiceGeneration
         thread(name = "hub-asr") {
             val heard = transcribe(bytes)
             runOnUiThread {
+                if (generation != voiceGeneration || !foreground) return@runOnUiThread
                 recognizing = false
                 if (!holding) holding = true
                 if (heard.text.isEmpty()) finishHold("", heard.failed.ifEmpty { "没听清。再点一下说。" })

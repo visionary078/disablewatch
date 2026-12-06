@@ -7,11 +7,12 @@ const { test } = require("node:test");
 const source = fs.readFileSync(path.join(__dirname, "../app/src/main/assets/speaker/speaker.js"), "utf8");
 const tick = () => new Promise(setImmediate);
 
-function openSpeaker({ waitForPermission = false, failPrecise = false } = {}) {
+function openSpeaker({ waitForPermission = false, failPrecise = false, deferPrecise = false } = {}) {
   const elements = new Map();
   const requests = [];
   const spoken = [];
   let grantPermission;
+  let finishPrecise;
   let tracksStopped = 0;
   const element = () => ({
     attributes: new Map(), handlers: new Map(), checked: true, hidden: true, textContent: "",
@@ -58,9 +59,12 @@ function openSpeaker({ waitForPermission = false, failPrecise = false } = {}) {
   const fetch = async (url, options) => {
     requests.push({ url, options });
     if (url === "/preview") return { status: 204, ok: true };
+    if (url === "/status") return { ok: true, json: async () => ({ control_epoch: 0, precise_active: false }) };
+    if (url === "/cancel-precise") return { ok: true, json: async () => ({ status: "cancelled" }) };
     if (url === "/speech") return { ok: true, json: async () => ({ seq: 0 }) };
     if (url === "/transcribe") return { ok: true, json: async () => ({ text: "找可乐" }) };
     assert.equal(url, "/precise");
+    if (deferPrecise) return new Promise(resolve => { finishPrecise = () => resolve({ok:true,json:async()=>({seq:9,speech:"不应播报的旧结果"})}); });
     return failPrecise
       ? { ok: false, json: async () => ({ error: "还没有新的眼镜画面" }) }
       : { ok: true, json: async () => ({ seq: 1, mode: "precise", speech: "正在帮你找可乐。" }) };
@@ -70,7 +74,7 @@ function openSpeaker({ waitForPermission = false, failPrecise = false } = {}) {
     URL, AbortSignal, SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } },
     localStorage: { getItem: () => null, setItem() {} }, setTimeout: () => 1, clearTimeout() {},
   });
-  return { elements, requests, spoken, grant: () => grantPermission(), tracksStopped: () => tracksStopped };
+  return { elements, requests, spoken, finish: () => finishPrecise(), grant: () => grantPermission(), tracksStopped: () => tracksStopped };
 }
 
 test("holding twice submits the same phrase on two independent recordings", async () => {
@@ -115,4 +119,22 @@ test("precise search reports missing fresh frames and resets the busy state", as
   assert.equal(button.attributes.has("aria-busy"), false);
   assert.equal(spoken.at(-1), "还没有新的眼镜画面");
   assert.equal(requests.find(({ url }) => url === "/precise").options.body, undefined);
+});
+
+
+test("pressing precise again cancels the shared mode and ignores the late response", async () => {
+  const {elements, requests, spoken, finish} = openSpeaker({deferPrecise:true});
+  await tick();
+  const button=elements.get("#precise-btn");
+  button.emit("click");
+  await tick();
+  assert.equal(button.textContent,"取消精确识别");
+  button.emit("click");
+  await tick();
+  assert.equal(button.textContent,"精确识别");
+  assert.equal(requests.filter(r=>r.url==="/cancel-precise").length,1);
+  finish();
+  await tick();
+  assert.equal(spoken.includes("不应播报的旧结果"),false);
+  assert.equal(button.attributes.has("aria-busy"),false);
 });

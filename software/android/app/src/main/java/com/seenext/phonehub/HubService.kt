@@ -25,6 +25,7 @@ class HubService : Service() {
             if (hub == null || openedGateway != signature) {
                 hub?.stop()
                 hub = HubServer(assets, apiKey, ::startInForeground, cloud, token).also { it.start() }
+                HubVoiceBridge.onSpoken = { spoken -> hub?.submitSpoken(spoken); Unit }
                 openedGateway = signature
             }
         } catch (error: Exception) {
@@ -34,6 +35,7 @@ class HubService : Service() {
     }
 
     override fun onDestroy() {
+        HubVoiceBridge.onSpoken = null
         hub?.stop()
         hub = null
         super.onDestroy()

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>眼镜硬件台 · 看见下一步</title><link rel="stylesheet" href="/debug/style.css"></head>
+<body><main>
+  <header><div><p class="eyebrow">看见下一步 / 硬件联调</p><h1>先看每一块有没有通。</h1><p>相机、测距、触摸独立显示。断流会标记过期。</p></div><span id="connection" class="badge">正在连接</span></header>
+  <section id="serial-panel" class="serial-panel" hidden>
+    <div class="title"><h2>USB 直连 · 115200 波特率</h2><button id="refresh-ports" type="button">刷新串口</button></div>
+    <div class="serial-grid">
+      <form data-role="touch"><label for="touch-port">触摸 C3</label><div class="input-row"><select id="touch-port" aria-label="触摸串口"></select><button>连接</button><button type="button" data-disconnect="touch">断开</button></div><p id="serial-touch-state">等待连接</p></form>
+      <form data-role="tof"><label for="tof-port">ToF C3</label><div class="input-row"><select id="tof-port" aria-label="测距串口"></select><button>连接</button><button type="button" data-disconnect="tof">断开</button></div><p id="serial-tof-state">等待连接</p></form>
+    </div><p id="serial-message" role="status">USB 直接读数据，无需手机接收应用。串口被其他监视器占用时请先关闭监视器。</p>
+  </section>
+  <section class="grid">
+    <article class="camera"><div class="title"><h2>01 摄像头</h2><span id="camera-state" class="badge">等待画面</span></div><div class="preview"><img id="preview" alt="摄像头最近收到的画面" hidden><p id="camera-empty">等待 ESP32-CAM 发来 JPEG</p></div><p id="camera-detail">尚无数据</p></article>
+    <article><div class="title"><h2>02 ToF 测距</h2><span id="tof-state" class="badge">等待测距</span></div><p class="reading"><span id="tof">—</span><small>mm</small></p><p id="tof-detail">只显示真实收到的值</p><p id="tof-error" class="hint"></p><canvas id="tof-chart" height="90" aria-label="最近测距变化"></canvas><div id="tof-zones" class="zones" aria-label="16 个测距区域"></div><p class="hint">主读数取中间四区最近有效目标；小格显示区域原始值及状态。毫米仅用于调试。</p></article>
+    <article><div class="title"><h2>03 镜腿触摸</h2><span id="button-state" class="badge">等待心跳</span></div><div id="touch" class="touch">未连接</div><p>记录到触摸 <strong id="presses">—</strong> 次</p><p id="button-detail">等待 C3 上报</p><p id="voice">未启用手机麦克风</p></article>
+  </section>
+  <section class="bottom"><article><h2>镜腿操作</h2><p>长按约 0.65 秒产生语音开始指令，松开结束；双击开始精确识别，再双击取消；单击在双击判定结束后切换工作／待机。此处显示硬件实际发出的动作。</p><p id="gesture">还没有触摸动作</p><p id="power-state">等待工作状态</p><p>真正录音需要手机接收应用，麦克风在手机上。</p><form id="say-form"><label for="spoken">没有语音服务时，输入一句话测试识别链路</label><div class="input-row"><input id="spoken" maxlength="500" placeholder="例如：帮我找可乐" required><button type="submit">发送</button></div></form><p id="send-state" role="status"></p></article><article><h2>链路状态</h2><p id="inference">正在读取</p><p id="speech">还没有识别结果</p><a id="speaker-link" href="/">打开眼镜播报页 →</a><details><summary>原始状态</summary><pre id="raw"></pre></details></article></section>
+  <section id="serial-logs" class="bottom" hidden><article><h2>触摸 · 最近串口日志</h2><pre id="touch-log" class="serial-log">等待输出</pre></article><article><h2>ToF · 最近串口日志</h2><pre id="tof-log" class="serial-log">等待输出</pre></article></section>
+  <footer>仅在你信任的热点内调试。相机画面每次只保留最近一张，不在此页保存。</footer>
+</main><script src="/debug/app.js"></script></body></html>

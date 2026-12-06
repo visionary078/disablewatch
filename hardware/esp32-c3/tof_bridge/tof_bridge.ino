@@ -36,7 +36,7 @@ void setup() {
   if (chipSeen) {
     Serial.println("测距芯片应答 0x29。还没有毫米驱动时不会上传假距离。");
   } else {
-    Serial.println("I2C 上没有 0x29。先核对 SDA=GPIO6、SCL=GPIO7、LPn 和 NCS 接 3V3。");
+    Serial.println("I2C 上没有 0x29。核对 SDA=GPIO6、SCL=GPIO7，并按更新的 wiring-v1.md 核对模块电平和控制脚；不要直接把 NCS 接 3V3。");
   }
   connectWiFi();
 }

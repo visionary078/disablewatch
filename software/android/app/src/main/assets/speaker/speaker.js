@@ -15,6 +15,8 @@
   let recording;
   let sending = false;
   let finding = false;
+  let preciseMode = false;
+  let modeEpoch = -1;
   let lastResult;
   let lastSpokenAt = 0;
   let lastSeq = null;
@@ -246,25 +248,54 @@
   }
 
   async function findPrecisely() {
-    if (recording || sending || finding) {
-      show("上一项操作还在进行，请稍候。", true);
+    if (finding || preciseMode) {
+      operation++;
+      finding = false; preciseMode = false;
+      precise.textContent = "精确识别";
+      precise.removeAttribute("aria-busy");
+      window.speechSynthesis?.cancel();
+      try { await post("/cancel-precise", undefined, undefined, 4500); show("已取消精确识别。"); }
+      catch (error) { show(error.message, true); }
       return;
     }
+    if (recording || sending) { show("请先结束语音输入。", true); return; }
     window.speechSynthesis?.cancel();
-    operation++;
+    const ticket = ++operation;
     const generation = pollGeneration;
-    finding = true;
+    finding = true; preciseMode = true;
+    precise.textContent = "取消精确识别";
     precise.setAttribute("aria-busy", "true");
-    show("正在精准寻找。");
+    show("正在精准寻找，再次点击或双击镜腿取消。");
     try {
       const answer = await post("/precise", undefined, undefined, RESULT_LIMIT);
-      if (generation === pollGeneration) acceptResult(answer);
+      if (generation === pollGeneration && operation === ticket && !answer.cancelled) acceptResult(answer);
     } catch (error) {
-      if (generation === pollGeneration) show(error.message, true);
+      if (generation === pollGeneration && operation === ticket) { preciseMode = false; show(error.message, true); }
     } finally {
-      finding = false;
-      precise.removeAttribute("aria-busy");
+      if (operation === ticket) {
+        finding = false; precise.removeAttribute("aria-busy");
+        precise.textContent = preciseMode ? "取消精确识别" : "精确识别";
+      }
     }
+  }
+
+  async function pollControl(generation) {
+    try {
+      const response = await fetch("/status", { cache: "no-store", signal: AbortSignal.timeout(4500) });
+      if (!response.ok || generation !== pollGeneration) return;
+      const state = await response.json();
+      if (generation !== pollGeneration || typeof state.control_epoch !== "number") return;
+      if (state.control_epoch !== modeEpoch) {
+        if (modeEpoch >= 0 && !state.precise_active) {
+          operation++; finding = false;
+          precise.removeAttribute("aria-busy");
+          window.speechSynthesis?.cancel();
+        }
+        modeEpoch = state.control_epoch;
+        preciseMode = Boolean(state.precise_active);
+        precise.textContent = preciseMode ? "取消精确识别" : "精确识别";
+      }
+    } catch { /* Hardware control state reconnects with the next poll. */ }
   }
 
   function acceptResult(result) {
@@ -348,7 +379,7 @@
   }
 
   async function poll(generation) {
-    await Promise.all([pollFrame(generation), pollSpeech(generation)]);
+    await Promise.all([pollFrame(generation), pollSpeech(generation), pollControl(generation)]);
     if (generation !== pollGeneration) return;
     pollTimer = setTimeout(() => poll(generation), 650);
   }
