@@ -16,6 +16,7 @@ val xiaomiApiKey = (localProperties.getProperty("xiaomi.apiKey") ?: "")
 android {
     namespace = "com.seenext.phonehub"
     compileSdk = 34
+    sourceSets["main"].assets.srcDir("../../server/static/glasses/shared")
     buildFeatures {
         buildConfig = true
     }

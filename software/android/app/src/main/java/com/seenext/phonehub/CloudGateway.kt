@@ -26,14 +26,23 @@ object CloudGateway {
                 out.write("\r\n--$boundary--\r\n".toByteArray())
             }
             val code = conn.responseCode
-            if (code !in 200..299) throw IllegalStateException(
-                when (code) {
-                    401 -> "业务口令无效，请检查手机应用设置。"
-                    501 -> "云端未配置语音识别，请检查手机应用连接的服务。"
-                    429 -> "语音识别正忙，请稍后再试。"
-                    else -> "语音识别失败，请再说一次。"
-                },
-            )
+            if (code !in 200..299) {
+                val detail = conn.errorStream?.bufferedReader()?.use { reader ->
+                    runCatching { JSONObject(reader.readText()).optJSONObject("detail") }.getOrNull()
+                }
+                val message = when (detail?.optString("code")) {
+                    "asr_timeout" -> "语音输入超时，已自动返回视觉识别。"
+                    "asr_no_speech" -> "未听到语音输入，请重新说话。"
+                    "asr_auth_failed" -> "语音识别服务鉴权失败，请检查云端配置。"
+                    else -> when (code) {
+                        401 -> "业务口令无效，请检查手机应用设置。"
+                        501 -> "云端未配置语音识别，请检查手机应用连接的服务。"
+                        429 -> "系统处理繁忙，请稍后再试。"
+                        else -> "语音识别失败，请再说一次。"
+                    }
+                }
+                throw IllegalStateException(message)
+            }
             val body = conn.inputStream.bufferedReader().use { it.readText() }
             return JSONObject(body).optString("text").trim()
         } finally {

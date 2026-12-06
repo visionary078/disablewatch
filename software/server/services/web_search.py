@@ -21,14 +21,25 @@ _SKY = {
     "clear": "晴",
     "sunny": "晴",
     "partly cloudy": "多云",
+    "mostly cloudy": "多云",
     "cloudy": "阴",
     "overcast": "阴",
     "rain": "下雨",
     "light rain": "小雨",
+    "moderate rain": "中雨",
+    "heavy rain": "大雨",
+    "patchy rain possible": "可能有雨",
+    "patchy rain nearby": "附近有雨",
+    "light drizzle": "小雨",
+    "drizzle": "毛毛雨",
+    "thunderstorm": "雷雨",
     "fog": "有雾",
     "mist": "有雾",
+    "haze": "有霾",
     "snow": "下雪",
+    "light snow": "小雪",
 }
+_ZH_RE = re.compile(r"[\u4e00-\u9fff]+")
 
 
 def search_snippets(query: str, limit: int = 3) -> List[str]:
@@ -52,7 +63,7 @@ def weather_line(place: str) -> str:
     name = str(place or "").strip()
     if not name:
         return ""
-    url = "https://wttr.in/" + urllib.parse.quote(name) + "?m&format=%C+%t&lang=zh"
+    url = "https://wttr.in/" + urllib.parse.quote(name) + "?m&format=%C|%t"
     request = urllib.request.Request(url, headers={"User-Agent": "curl"})
     try:
         with urllib.request.urlopen(request, timeout=4) as response:
@@ -66,11 +77,21 @@ def weather_line_from_text(place: str, body: str) -> str:
     raw = _SPACE_RE.sub(" ", str(body or "")).strip()
     if not raw or "Unknown" in raw:
         return ""
-    condition, _, temp = raw.partition(" ")
+    if "|" in raw:
+        condition, _, temp = raw.partition("|")
+    else:
+        match = re.search(r"([+-]?\d+\s*°?\s*[CF]?)$", raw)
+        if not match:
+            return ""
+        condition = raw[: match.start()].strip()
+        temp = match.group(1)
+    condition = condition.strip()
     number = re.search(r"-?\d+", temp)
     if not number:
         return ""
     sky = _SKY.get(condition.lower(), "")
+    if not sky and _ZH_RE.search(condition):
+        sky = condition
     if not sky:
         return ""
     return f"{place}现在{sky}，大约{number.group(0)}度。"

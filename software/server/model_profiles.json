@@ -2,20 +2,21 @@
   "default_profile": "primary",
   "profiles": {
     "primary": {
-      "label": "硅基流动 Qwen3.8 看图",
+      "label": "硅基流动 Qwen3-VL 快速看图",
       "provider": "openai_compatible",
       "base_url": "https://api.siliconflow.cn/v1",
       "base_url_env": "MODEL_API_BASE_URL",
-      "model": "Qwen/Qwen3.8-27B",
+      "model": "Qwen/Qwen3-VL-30B-A3B-Instruct",
       "model_env": "MODEL_NAME",
       "api_key_env": "MODEL_API_KEY",
-      "timeout": 30,
-      "max_tokens": 700,
+      "timeout": 8,
+      "max_tokens": 512,
       "temperature": 0.2,
       "extra_body": {
-        "max_tokens": 700,
-        "enable_thinking": false,
-        "response_format": {"type": "json_object"}
+        "max_tokens": 512,
+        "response_format": {
+          "type": "json_object"
+        }
       }
     },
     "chat": {
@@ -41,6 +42,42 @@
       "timeout": 120,
       "max_tokens": 512,
       "temperature": 0.1
+    },
+    "fast_moe": {
+      "label": "硅基流动 Qwen3-VL-30B-A3B-Instruct",
+      "provider": "openai_compatible",
+      "base_url": "https://api.siliconflow.cn/v1",
+      "base_url_env": "MODEL_API_BASE_URL",
+      "model": "Qwen/Qwen3-VL-30B-A3B-Instruct",
+      "model_env": "FAST_MODEL_NAME",
+      "api_key_env": "MODEL_API_KEY",
+      "timeout": 8,
+      "max_tokens": 512,
+      "temperature": 0.2,
+      "extra_body": {
+        "max_tokens": 512,
+        "response_format": {
+          "type": "json_object"
+        }
+      }
+    },
+    "fast_8b": {
+      "label": "硅基流动 Qwen3-VL-8B-Instruct",
+      "provider": "openai_compatible",
+      "base_url": "https://api.siliconflow.cn/v1",
+      "base_url_env": "MODEL_API_BASE_URL",
+      "model": "Qwen/Qwen3-VL-8B-Instruct",
+      "model_env": "FAST_MODEL_NAME",
+      "api_key_env": "MODEL_API_KEY",
+      "timeout": 8,
+      "max_tokens": 512,
+      "temperature": 0.2,
+      "extra_body": {
+        "max_tokens": 512,
+        "response_format": {
+          "type": "json_object"
+        }
+      }
     }
   }
 }

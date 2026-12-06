@@ -7,20 +7,24 @@ const { test } = require("node:test");
 const source = fs.readFileSync(path.join(__dirname, "../app/src/main/assets/speaker/speaker.js"), "utf8");
 const tick = () => new Promise(setImmediate);
 
-function openSpeaker({ waitForPermission = false, failPrecise = false } = {}) {
+function openSpeaker({ waitForPermission = false, failPrecise = false, liveFrame = false, app } = {}) {
   const elements = new Map();
   const requests = [];
   const spoken = [];
   let grantPermission;
+  let resolveLive;
   let tracksStopped = 0;
   const element = () => ({
-    attributes: new Map(), handlers: new Map(), checked: true, hidden: true, textContent: "",
+    attributes: new Map(), handlers: new Map(), dataset: {}, children: [], checked: true, hidden: true, textContent: "",
     addEventListener(type, handler) { this.handlers.set(type, handler); },
     emit(type, event = {}) { this.handlers.get(type)?.(event); },
     setAttribute(name, value) { this.attributes.set(name, value); },
     removeAttribute(name) { this.attributes.delete(name); },
     setPointerCapture() {},
-    contains(node) { return node === this; },
+    focus() {},
+    querySelector() { return null; }, showModal() { this.open = true; }, close() { this.open = false; this.emit("close"); },
+    append(...children) { this.children.push(...children); },
+    prepend(child) { this.children.unshift(child); },
   });
   const document = Object.assign(element(), {
     hidden: false,
@@ -28,7 +32,8 @@ function openSpeaker({ waitForPermission = false, failPrecise = false } = {}) {
       if (!elements.has(key)) elements.set(key, element());
       return elements.get(key);
     },
-    elementFromPoint() { return elements.get("#talk-btn"); },
+    getElementById(id) { return this.querySelector("#" + id); },
+    createElement: element,
   });
   class MediaRecorder {
     constructor() { this.mimeType = "audio/webm"; }
@@ -45,11 +50,11 @@ function openSpeaker({ waitForPermission = false, failPrecise = false } = {}) {
   }
   class OfflineAudioContext {
     createBufferSource() { return { connect() {}, start() {} }; }
-    startRendering() { return Promise.resolve({ getChannelData: () => new Float32Array(16) }); }
+    startRendering() { return Promise.resolve({ getChannelData: () => new Float32Array(16).fill(.1) }); }
   }
   const window = Object.assign(element(), {
-    MediaRecorder,
-    speechSynthesis: { cancel() {}, speak({ text }) { spoken.push(text); } },
+    MediaRecorder, PhoneApp: app,
+    speechSynthesis: { cancel() {}, speak(utterance) { spoken.push(utterance.text); utterance.onend?.(); } },
   });
   const stream = { getTracks: () => [{ stop() { tracksStopped++; } }] };
   const navigator = { mediaDevices: { getUserMedia: () => waitForPermission
@@ -57,30 +62,58 @@ function openSpeaker({ waitForPermission = false, failPrecise = false } = {}) {
     : Promise.resolve(stream) } };
   const fetch = async (url, options) => {
     requests.push({ url, options });
-    if (url === "/preview") return { status: 204, ok: true };
-    if (url === "/speech") return { ok: true, json: async () => ({ seq: 0 }) };
+    if (url === "/preview") {
+      return liveFrame
+        ? { status: 200, ok: true, headers: { get: () => "current" }, blob: async () => new Blob(["frame"]) }
+        : { status: 204, ok: true };
+    }
+    if (url === "/live") return new Promise((resolve) => { resolveLive = () => resolve({
+      ok: true, json: async () => ({ frame: "current", speech: "迟到的结果。" }),
+    }); });
     if (url === "/transcribe") return { ok: true, json: async () => ({ text: "找可乐" }) };
     assert.equal(url, "/precise");
     return failPrecise
       ? { ok: false, json: async () => ({ error: "还没有新的眼镜画面" }) }
-      : { ok: true, json: async () => ({ seq: 1, mode: "precise", speech: "正在帮你找可乐。" }) };
+      : { ok: true, json: async () => ({
+        speech: "正在帮你找可乐。", command: options.body ? "寻找可乐" : "",
+      }) };
   };
-  vm.runInNewContext(source, {
+  const context = vm.createContext({
     window, document, fetch, navigator, MediaRecorder, AudioContext, OfflineAudioContext, Blob,
-    URL, AbortSignal, SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } },
-    localStorage: { getItem: () => null, setItem() {} }, setTimeout: () => 1, clearTimeout() {},
+    // Android 11's stock WebView has AbortController but lacks AbortSignal.timeout().
+    URL, AbortController, AbortSignal: {}, DOMException, queueMicrotask,
+    SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } },
+    localStorage: { getItem: key => key.includes("guide") ? "1" : null, setItem() {} }, setTimeout: () => 1, clearTimeout() {},
   });
-  return { elements, requests, spoken, grant: () => grantPermission(), tracksStopped: () => tracksStopped };
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../../server/static/glasses/shared/voice-guide.js"), "utf8"), context);
+  vm.runInContext(source, context);
+  return {
+    elements, requests, spoken, grant: () => grantPermission(), tracksStopped: () => tracksStopped,
+    finishLive: () => resolveLive(),
+    window,
+  };
+}
+
+function swipe(surface, id, to, phase = "complete") {
+  const start = { pointerId: id, clientX: 200, clientY: 300 };
+  const end = { ...start, clientX: to[0], clientY: to[1] };
+  if (phase !== "release") {
+    surface.emit("pointerdown", { ...start, button: 0, isPrimary: true, target: { closest: () => null } });
+    surface.emit("pointermove", end);
+  }
+  if (phase !== "hold") surface.emit("pointerup", end);
 }
 
 test("holding twice submits the same phrase on two independent recordings", async () => {
   const { elements, requests, spoken, tracksStopped } = openSpeaker();
   const talk = elements.get("#talk-btn");
+  const surface = elements.get("#viewfinder");
+  swipe(surface, 5, [200, 150]);
   for (let i = 0; i < 2; i++) {
-    talk.emit("pointerdown", { button: 0, isPrimary: true, pointerId: i });
+    swipe(surface, i, [60, 300], "hold");
     await tick();
     assert.equal(talk.attributes.get("aria-pressed"), "true");
-    talk.emit("pointerup", { pointerId: i });
+    swipe(surface, i, [60, 300], "release");
     await tick();
   }
   assert.equal(tracksStopped(), 2);
@@ -91,14 +124,41 @@ test("holding twice submits the same phrase on two independent recordings", asyn
   const precise = requests.filter(({ url }) => url === "/precise");
   assert.deepEqual(precise.map(({ options }) => JSON.parse(options.body).spoken_text), ["找可乐", "找可乐"]);
   assert.equal(precise[0].options.headers["X-Seenext-Web"], "1");
-  assert.equal(spoken.length, 2);
+  assert.equal(spoken.filter(line => line === "正在帮你找可乐。").length, 2);
+  assert.equal(spoken.filter(line => line === "进入语音识别。").length, 2);
+  assert.equal(spoken.filter(line => line === "已返回视觉识别。").length, 2);
+  assert.deepEqual(elements.get("#history").children.map((row) => row.children[0].textContent), ["寻找可乐", "寻找可乐"]);
+});
+
+test("the embedded home opens native settings and stops recognition when backgrounded", async () => {
+  let opened = 0;
+  let stopped = 0;
+  const app = { openConnection() { opened++; }, stopSpeech() { stopped++; }, speak() {} };
+  const { elements, requests, window, finishLive } = openSpeaker({ liveFrame: true, app });
+  await tick();
+  const button = elements.get("#connection-btn");
+  assert.equal(button.hidden, false);
+  button.emit("click");
+  assert.equal(opened, 1);
+  const surface = elements.get("#viewfinder");
+  swipe(surface, 8, [200, 150]);
+  const live = requests.find(({ url }) => url === "/live");
+  assert.ok(live, "preview on a WebView without AbortSignal.timeout enables live recognition");
+  window.emit("phone-background");
+  assert.equal(surface.dataset.mode, "off");
+  assert.equal(live.options.signal.aborted, true);
+  assert.ok(stopped > 0);
+  finishLive();
+  await tick();
+  assert.equal(elements.get("#speech").textContent, "");
 });
 
 test("releasing before microphone permission resolves stops the late stream without uploading", async () => {
   const { elements, requests, grant, tracksStopped } = openSpeaker({ waitForPermission: true });
   const talk = elements.get("#talk-btn");
-  talk.emit("pointerdown", { button: 0, isPrimary: true, pointerId: 1 });
-  talk.emit("pointerup", { pointerId: 1 });
+  const surface = elements.get("#viewfinder");
+  swipe(surface, 5, [200, 150]);
+  swipe(surface, 1, [60, 300]);
   grant();
   await tick();
   assert.equal(talk.attributes.get("aria-pressed"), "false");
@@ -108,11 +168,44 @@ test("releasing before microphone permission resolves stops the late stream with
 
 test("precise search reports missing fresh frames and resets the busy state", async () => {
   const { elements, requests, spoken } = openSpeaker({ failPrecise: true });
-  const button = elements.get("#precise-btn");
-  button.emit("click");
-  assert.equal(button.attributes.get("aria-busy"), "true");
+  const surface = elements.get("#viewfinder");
+  swipe(surface, 1, [200, 150]);
+  swipe(surface, 2, [200, 150]);
+  assert.equal(surface.dataset.mode, "precise");
   await tick();
-  assert.equal(button.attributes.has("aria-busy"), false);
-  assert.equal(spoken.at(-1), "还没有新的眼镜画面");
+  assert.equal(surface.dataset.mode, "live");
+  assert.equal(spoken.at(-1), "还没有新的眼镜画面 已返回实时视觉识别。");
   assert.equal(requests.find(({ url }) => url === "/precise").options.body, undefined);
+});
+
+test("downward swipe aborts live work and ignores results delivered after stopping", async () => {
+  const { elements, requests, spoken, finishLive } = openSpeaker({ liveFrame: true });
+  const surface = elements.get("#viewfinder");
+  await tick();
+  assert.equal(requests.some(({ url }) => url === "/live"), false);
+  swipe(surface, 1, [200, 150]);
+  const live = requests.find(({ url }) => url === "/live");
+  assert.ok(live);
+  swipe(surface, 2, [200, 450]);
+  assert.equal(live.options.signal.aborted, true);
+  finishLive();
+  await tick();
+  assert.equal(surface.dataset.mode, "off");
+  assert.equal(spoken.at(-1), "识别关闭。");
+  assert.ok(!spoken.includes("迟到的结果。"));
+  assert.equal(elements.get("#speech").textContent, "");
+});
+
+test("confirmation waits for the in-flight live frame and then resumes", async () => {
+  const { elements, requests, spoken, finishLive } = openSpeaker({ liveFrame: true });
+  const surface = elements.get("#viewfinder");
+  await tick();
+  swipe(surface, 1, [200, 150]);
+  swipe(surface, 2, [200, 150]);
+  assert.equal(requests.some(({ url }) => url === "/precise"), false);
+  finishLive();
+  await tick();
+  assert.equal(requests.filter(({ url }) => url === "/precise").length, 1);
+  assert.equal(surface.dataset.mode, "live");
+  assert.equal(spoken.at(-1), "正在帮你找可乐。 已返回实时视觉识别。");
 });

@@ -56,6 +56,7 @@ class TaskMemory:
     utterances: List[str] = field(default_factory=list)
     updated_at: float = 0.0
     done: bool = False
+    search_status: str = "searching"
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -67,6 +68,7 @@ class TaskMemory:
             "utterances": list(self.utterances),
             "updated_at": self.updated_at,
             "done": self.done,
+            "search_status": self.search_status,
         }
 
 
@@ -164,6 +166,7 @@ class TaskMemoryStore:
             utterances=list(data.get("utterances") or []),
             updated_at=float(data.get("updated_at") or 0),
             done=bool(data.get("done")),
+            search_status=str(data.get("search_status") or "searching"),
         )
 
 
@@ -283,6 +286,16 @@ def revise_main_task(
     target_override: str = "",
 ) -> TaskRevision:
     text = str(spoken_text or "").replace("\n", " ").strip()
+    from services.search_dialogue import search_control
+    control = search_control(text, previous)
+    if control:
+        return TaskRevision(
+            decision="refine", intent=previous.intent, target=previous.target,
+            main_task=previous.main_task,
+            question=build_question(previous.intent, previous.main_task, target=previous.target)
+                + f" 用户补充：{text}。保留原目标，重新核对当前画面。",
+            spoken_text=text, reason="保留原目标，处理寻找追问",
+        )
     detected = str(intent_override or "").strip() or detect_intent(text)
     if not text:
         if previous and previous.main_task and not previous.done:

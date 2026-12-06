@@ -54,6 +54,8 @@ class RunnerSafetyTests(unittest.TestCase):
             "place_index",
             "main_task",
             "target_visible",
+            "target_match",
+            "candidate_description",
         }
         self.assertEqual(set(value), expected)
 

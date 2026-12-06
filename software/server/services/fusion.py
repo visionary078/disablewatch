@@ -145,6 +145,10 @@ def stabilize_live_result(
     if not parsed:
         return parsed
     result = dict(parsed)
+    if (result.get("target_visible") is False or result.get("target_match") in {"candidate", "absent"}
+            or result.get("intent") in {"find_product", "find_entrance", "find_cashier"}
+            and result.get("direction") not in KNOWN_DIRECTIONS):
+        return result
     direction = str(result.get("direction") or UNKNOWN_DIRECTION)
     speech = str(result.get("speech") or result.get("action") or "")
     risk = str(result.get("risk_level") or "")

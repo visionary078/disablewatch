@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>看见下一步 · 实时监控看板</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #080c14;
+        --panel: #101726;
+        --panel-2: #151f33;
+        --line: rgba(255, 255, 255, 0.09);
+        --text: #f3f5f8;
+        --muted: #93a1b8;
+        --ok: #38d399;
+        --warn: #f5b942;
+        --bad: #ff6b6b;
+        --accent: #60a5fa;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+        font-size: 14px;
+        line-height: 1.45;
+      }
+      .wrap {
+        max-width: 1380px;
+        margin: 0 auto;
+        padding: 18px 20px 36px;
+      }
+      header {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 16px;
+      }
+      h1 {
+        margin: 0;
+        font-size: 20px;
+        font-weight: 700;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: var(--ok);
+        box-shadow: 0 0 0 4px rgba(56, 211, 153, 0.18);
+      }
+      .dot.paused {
+        background: var(--warn);
+        box-shadow: 0 0 0 4px rgba(245, 185, 66, 0.18);
+      }
+      .toolbar {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      button {
+        border: 1px solid var(--line);
+        background: var(--panel-2);
+        color: var(--text);
+        border-radius: 8px;
+        padding: 7px 14px;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button:hover { border-color: var(--accent); }
+      .kpis {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+        gap: 12px;
+        margin-bottom: 16px;
+      }
+      .kpi {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 13px 15px;
+      }
+      .kpi-label {
+        color: var(--muted);
+        font-size: 12px;
+        margin-bottom: 6px;
+      }
+      .kpi-val {
+        font-size: 24px;
+        font-weight: 750;
+        letter-spacing: -0.02em;
+      }
+      .kpi-sub {
+        margin-top: 4px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .main-grid {
+        display: grid;
+        grid-template-columns: minmax(320px, 430px) minmax(0, 1fr);
+        gap: 14px;
+        margin-bottom: 14px;
+      }
+      @media (max-width: 980px) {
+        .main-grid { grid-template-columns: 1fr; }
+      }
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 15px;
+        min-width: 0;
+      }
+      .card-title {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin: 0 0 12px;
+        font-size: 14px;
+        font-weight: 700;
+        color: #dce4f2;
+      }
+      .frame-box {
+        position: relative;
+        width: 100%;
+        aspect-ratio: 16 / 10;
+        background: #05080f;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        overflow: hidden;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .frame-box img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        display: block;
+      }
+      .empty-frame {
+        color: var(--muted);
+        font-size: 13px;
+        text-align: center;
+        padding: 20px;
+      }
+      .frame-meta {
+        margin-top: 10px;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 6px 12px;
+        font-size: 12px;
+      }
+      .frame-meta div span { color: var(--muted); }
+      .speech-preview {
+        margin-top: 10px;
+        padding: 10px 12px;
+        border-radius: 10px;
+        background: var(--panel-2);
+        font-size: 13px;
+      }
+      .chart-wrap {
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        height: calc(100% - 30px);
+        min-height: 250px;
+      }
+      .bars {
+        height: 185px;
+        display: flex;
+        align-items: flex-end;
+        gap: 5px;
+        padding: 10px 6px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .bar-col {
+        flex: 1;
+        min-width: 6px;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        align-items: center;
+        cursor: pointer;
+      }
+      .bar {
+        width: 100%;
+        max-width: 24px;
+        border-radius: 4px 4px 0 0;
+        background: var(--ok);
+        transition: height 0.2s ease;
+      }
+      .bar.warn { background: var(--warn); }
+      .bar.bad { background: var(--bad); }
+      .dist-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 12px;
+      }
+      .pill {
+        background: var(--panel-2);
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        padding: 4px 10px;
+        font-size: 12px;
+        color: #d8e1ef;
+      }
+      .table-wrap {
+        overflow-x: auto;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 12.5px;
+      }
+      th, td {
+        text-align: left;
+        padding: 9px 10px;
+        border-bottom: 1px solid var(--line);
+        white-space: nowrap;
+      }
+      th {
+        color: var(--muted);
+        font-weight: 600;
+        font-size: 12px;
+      }
+      tbody tr.clickable { cursor: pointer; }
+      tbody tr.clickable:hover { background: rgba(96, 165, 250, 0.08); }
+      tbody tr.selected { background: rgba(96, 165, 250, 0.16); }
+      td.wrap-col {
+        white-space: normal;
+        max-width: 340px;
+        min-width: 180px;
+      }
+      .badge {
+        display: inline-block;
+        padding: 2px 7px;
+        border-radius: 6px;
+        font-size: 11px;
+        font-weight: 700;
+      }
+      .b-ok { background: rgba(56, 211, 153, 0.16); color: var(--ok); }
+      .b-warn { background: rgba(245, 185, 66, 0.18); color: var(--warn); }
+      .b-bad { background: rgba(255, 107, 107, 0.18); color: var(--bad); }
+      .b-info { background: rgba(96, 165, 250, 0.16); color: var(--accent); }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <h1>
+          <span id="live-dot" class="dot"></span>
+          看见下一步 · 实时监控看板
+        </h1>
+        <div class="toolbar">
+          <span id="uptime-label">运行时长 -</span>
+          <span id="refresh-label">2s 自动刷新</span>
+          <button id="toggle-poll" type="button">暂停刷新</button>
+          <button id="follow-latest" type="button">跟随最新画面</button>
+        </div>
+      </header>
+
+      <section class="kpis">
+        <div class="kpi">
+          <div class="kpi-label">视觉识别成功率</div>
+          <div id="kpi-success" class="kpi-val">-</div>
+          <div id="kpi-counts" class="kpi-sub">-</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">有效方向命中率</div>
+          <div id="kpi-dir" class="kpi-val">-</div>
+          <div id="kpi-conf" class="kpi-sub">-</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">端到端延迟 (P50 / P95)</div>
+          <div id="kpi-lat" class="kpi-val">-</div>
+          <div id="kpi-vlm" class="kpi-sub">-</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">429 丢帧率</div>
+          <div id="kpi-drop" class="kpi-val">-</div>
+          <div id="kpi-drop-sub" class="kpi-sub">-</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">ASR / TTS 延迟</div>
+          <div id="kpi-audio" class="kpi-val">-</div>
+          <div id="kpi-audio-sub" class="kpi-sub">-</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">视觉画面 & Token</div>
+          <div id="kpi-visual" class="kpi-val">-</div>
+          <div id="kpi-tokens" class="kpi-sub">-</div>
+        </div>
+      </section>
+
+      <section class="main-grid">
+        <div class="card">
+          <div class="card-title">
+            <span id="frame-title">实时视觉画面（内存最近 12 帧）</span>
+            <span id="frame-badge" class="pill">无画面</span>
+          </div>
+          <div class="frame-box">
+            <img id="frame-img" alt="最新识别画面" hidden />
+            <div id="frame-empty" class="empty-frame">等待手机或眼镜上传视觉帧...</div>
+          </div>
+          <div id="frame-meta" class="frame-meta"></div>
+          <div id="frame-speech" class="speech-preview">暂无播报结果</div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>最近 30 次视觉推理延迟分布（柱高=端到端耗时，红=异常/429，黄=&gt;5s）</span>
+            <span id="chart-max" class="pill">峰值 -</span>
+          </div>
+          <div class="chart-wrap">
+            <div id="latency-bars" class="bars"></div>
+            <div id="dist-pills" class="dist-row"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-title">
+          <span>实时请求与行为日志（点击有画面的记录可回看当时帧）</span>
+          <span id="event-count" class="pill">0 条</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>时间</th>
+                <th>类型</th>
+                <th>模式</th>
+                <th>状态</th>
+                <th>耗时拆分</th>
+                <th>画面</th>
+                <th>方向 / 置信 / 风险</th>
+                <th>语音 / 播报结果</th>
+              </tr>
+            </thead>
+            <tbody id="events-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <label>使用密码 <input id="monitor-token" type="password" autocomplete="off" /></label>
+    <button id="save-token" type="button">连接</button>
+    <p id="auth-status" role="status"></p>
+    <script>
+      (function () {
+        const tokenInput = document.getElementById("monitor-token");
+        tokenInput.value = localStorage.getItem("glassesToken") || "";
+        let frameUrl = "";
+        let frameRequest = 0;
+        function authHeaders() {
+          const token = tokenInput.value.trim();
+          return token ? { "X-App-Token": token } : {};
+        }
+        document.getElementById("save-token").addEventListener("click", () => {
+          localStorage.setItem("glassesToken", tokenInput.value.trim());
+          refresh();
+        });
+        let polling = true;
+        let pinnedFrameId = "";
+        let latestSummary = null;
+        let latestEvents = [];
+
+        const dotEl = document.getElementById("live-dot");
+        const toggleBtn = document.getElementById("toggle-poll");
+        const followBtn = document.getElementById("follow-latest");
+        const frameImg = document.getElementById("frame-img");
+        const frameEmpty = document.getElementById("frame-empty");
+
+        toggleBtn.addEventListener("click", () => {
+          polling = !polling;
+          dotEl.classList.toggle("paused", !polling);
+          toggleBtn.textContent = polling ? "暂停刷新" : "恢复刷新";
+          document.getElementById("refresh-label").textContent = polling ? "2s 自动刷新" : "已暂停";
+          if (polling) refresh();
+        });
+
+        followBtn.addEventListener("click", () => {
+          pinnedFrameId = "";
+          renderFrameFromState();
+          renderTable(latestEvents);
+        });
+
+        function fmtTime(iso) {
+          const idx = String(iso || "").indexOf("T");
+          if (idx < 0) return iso || "-";
+          return iso.slice(idx + 1, idx + 9);
+        }
+
+        function esc(str) {
+          return String(str || "")
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;");
+        }
+
+        function pillList(obj, prefix) {
+          return Object.entries(obj || {}).map(
+            ([k, v]) => `<span class="pill">${esc(prefix)}${esc(k)}: ${v}</span>`
+          );
+        }
+
+        function renderSummary(s) {
+          latestSummary = s;
+          const c = s.counts || {};
+          const r = s.rates || {};
+          const l = s.latency_ms || {};
+          const v = s.visual || {};
+          const t = s.tokens || {};
+          const d = s.distributions || {};
+
+          document.getElementById("uptime-label").textContent = `运行 ${s.uptime_s || 0}s`;
+          document.getElementById("kpi-success").textContent = `${r.infer_success_rate ?? 0}%`;
+          document.getElementById("kpi-counts").textContent =
+            `总 ${c.infer_total || 0} · 成功 ${c.infer_ok || 0} · 失败 ${(c.infer_error || 0) + (c.infer_unparsed || 0)}`;
+
+          document.getElementById("kpi-dir").textContent = `${r.direction_hit_rate ?? 0}%`;
+          const conf = d.confidence || {};
+          document.getElementById("kpi-conf").textContent =
+            `high ${conf.high || 0} / med ${conf.medium || 0} / low ${conf.low || 0}`;
+
+          const tot = l.total || {};
+          const vlm = l.vlm || {};
+          const cls = l.classify || {};
+          document.getElementById("kpi-lat").textContent = `${tot.p50 || 0} / ${tot.p95 || 0} ms`;
+          document.getElementById("kpi-vlm").textContent =
+            `均 ${tot.avg || 0}ms (VLM ${vlm.avg || 0}ms, 意图 ${cls.avg || 0}ms)`;
+
+          document.getElementById("kpi-drop").textContent = `${r.drop_429_rate ?? 0}%`;
+          document.getElementById("kpi-drop-sub").textContent =
+            `丢弃 ${c.infer_dropped_429 || 0} 帧 · 取消 ${c.cancel_total || 0}`;
+
+          const asr = l.asr || {};
+          const tts = l.tts || {};
+          document.getElementById("kpi-audio").textContent = `${asr.avg || 0} / ${tts.avg || 0} ms`;
+          document.getElementById("kpi-audio-sub").textContent =
+            `ASR ${c.asr_total || 0}次(${r.asr_success_rate ?? 0}%) · TTS ${c.tts_total || 0}次`;
+
+          document.getElementById("kpi-visual").textContent = `${v.avg_kb || 0} KB`;
+          document.getElementById("kpi-tokens").textContent =
+            `峰值 ${v.max_kb || 0}KB · Token ${(t.total || 0).toLocaleString()}`;
+
+          const pills = [
+            ...pillList(d.resolutions, "分辨率 "),
+            ...pillList(d.risk, "风险 "),
+            ...pillList(d.modes, ""),
+          ];
+          document.getElementById("dist-pills").innerHTML = pills.join("") || '<span class="pill">暂无数据</span>';
+        }
+
+        function renderChart(events) {
+          const items = events
+            .filter((e) => e.type === "infer" || e.type === "drop_429")
+            .slice(0, 30)
+            .reverse();
+          const maxMs = Math.max(2000, ...items.map((e) => Number(e.total_ms || 0)));
+          document.getElementById("chart-max").textContent = `峰值 ${maxMs} ms`;
+          const barsEl = document.getElementById("latency-bars");
+          barsEl.innerHTML = items
+            .map((e) => {
+              const ms = Number(e.total_ms || 0);
+              const pct = e.type === "drop_429" ? 18 : Math.max(6, Math.round((ms / maxMs) * 100));
+              let cls = "bar";
+              if (e.type === "drop_429" || e.status !== "ok") cls += " bad";
+              else if (ms >= 5000) cls += " warn";
+              const title = `${fmtTime(e.ts)} ${e.type} ${ms}ms ${e.direction || ""} ${e.speech || e.reason || ""}`;
+              return `<div class="bar-col" data-frame="${esc(e.frame_id || "")}" title="${esc(title)}"><div class="${cls}" style="height:${pct}%"></div></div>`;
+            })
+            .join("");
+
+          barsEl.querySelectorAll(".bar-col").forEach((col) => {
+            col.addEventListener("click", () => {
+              const fid = col.getAttribute("data-frame");
+              if (fid) {
+                pinnedFrameId = fid;
+                renderFrameFromState();
+                renderTable(latestEvents);
+              }
+            });
+          });
+        }
+
+        async function renderFrameFromState() {
+          const request = ++frameRequest;
+          const inferEvents = latestEvents.filter((e) => e.type === "infer" && e.frame_id);
+          const chosen = pinnedFrameId
+            ? inferEvents.find((e) => e.frame_id === pinnedFrameId)
+            : inferEvents[0];
+          const fid = chosen ? chosen.frame_id : (latestSummary && latestSummary.visual && latestSummary.visual.latest_frame_id) || "";
+          const badge = document.getElementById("frame-badge");
+          const title = document.getElementById("frame-title");
+          title.textContent = pinnedFrameId ? `回看历史帧 #${pinnedFrameId}` : "实时视觉画面（最新帧）";
+
+          if (!fid) {
+            frameImg.hidden = true;
+            frameEmpty.hidden = false;
+            badge.textContent = "无画面";
+            return;
+          }
+          const response = await fetch(`/monitor/frame/${encodeURIComponent(fid)}`, {
+            headers: authHeaders(), cache: "no-store",
+          }).catch(() => null);
+          if (request !== frameRequest) return;
+          if (!response || !response.ok) {
+            frameImg.hidden = true;
+            frameEmpty.hidden = false;
+            return;
+          }
+          const blob = await response.blob();
+          if (request !== frameRequest) return;
+          if (frameUrl) URL.revokeObjectURL(frameUrl);
+          frameUrl = URL.createObjectURL(blob);
+          frameImg.src = frameUrl;
+          frameImg.hidden = false;
+          frameEmpty.hidden = true;
+          badge.textContent = chosen ? `${chosen.resolution || "-"} · ${chosen.image_kb || 0} KB` : fid;
+
+          if (chosen) {
+            document.getElementById("frame-meta").innerHTML = `
+              <div><span>模型：</span>${esc(chosen.model || chosen.route || "-")}</div>
+              <div><span>耗时：</span>${chosen.total_ms}ms (VLM ${chosen.vlm_ms}ms)</div>
+              <div><span>方向：</span>${esc(chosen.direction || "-")} (${esc(chosen.confidence || "-")})</div>
+              <div><span>风险/模式：</span>${esc(chosen.risk_level || "-")} · ${esc(chosen.mode)}/${esc(chosen.kind)}</div>
+            `;
+            const heard = chosen.spoken_text ? `<div><b>语音：</b>${esc(chosen.spoken_text)}</div>` : "";
+            const out = chosen.speech ? `<div><b>播报：</b>${esc(chosen.speech)}</div>` : `<div><b>错误：</b>${esc(chosen.error || "无")}</div>`;
+            document.getElementById("frame-speech").innerHTML = heard + out;
+          }
+        }
+
+        function statusBadge(e) {
+          if (e.type === "drop_429") return '<span class="badge b-warn">429 丢帧</span>';
+          if (e.status === "ok") return '<span class="badge b-ok">OK</span>';
+          if (e.status === "unparsed") return '<span class="badge b-warn">未解析</span>';
+          return `<span class="badge b-bad">${esc(e.status || "error")}</span>`;
+        }
+
+        function renderTable(events) {
+          document.getElementById("event-count").textContent = `${events.length} 条`;
+          const body = document.getElementById("events-body");
+          body.innerHTML = events
+            .map((e) => {
+              const isSelected = pinnedFrameId && e.frame_id === pinnedFrameId;
+              const cls = (e.frame_id ? "clickable " : "") + (isSelected ? "selected" : "");
+              const latText =
+                e.type === "infer"
+                  ? `${e.total_ms}ms (V:${e.vlm_ms} C:${e.classify_ms})`
+                  : e.total_ms != null
+                    ? `${e.total_ms}ms`
+                    : "-";
+              const frameText = e.frame_id ? `${esc(e.resolution)} / ${e.image_kb}KB` : e.audio_kb ? `${e.audio_kb}KB` : "-";
+              const dirText = e.type === "infer" ? `${esc(e.direction || "-")} · ${esc(e.confidence || "-")} · ${esc(e.risk_level || "-")}` : "-";
+              const msg = [e.spoken_text || e.text ? `问:${e.spoken_text || e.text}` : "", e.speech || e.reason || e.error || ""]
+                .filter(Boolean)
+                .join(" → ");
+              return `<tr class="${cls}" data-frame="${esc(e.frame_id || "")}">
+                <td>${esc(fmtTime(e.ts))}</td>
+                <td><span class="badge b-info">${esc(e.type)}</span></td>
+                <td>${esc(e.mode || "-")}${e.kind ? "/" + esc(e.kind) : ""}</td>
+                <td>${statusBadge(e)}</td>
+                <td>${esc(latText)}</td>
+                <td>${frameText}</td>
+                <td>${dirText}</td>
+                <td class="wrap-col">${esc(msg)}</td>
+              </tr>`;
+            })
+            .join("");
+
+          body.querySelectorAll("tr.clickable").forEach((row) => {
+            row.addEventListener("click", () => {
+              pinnedFrameId = row.getAttribute("data-frame") || "";
+              renderFrameFromState();
+              renderTable(latestEvents);
+            });
+          });
+        }
+
+        async function refresh() {
+          try {
+            const [sRes, eRes] = await Promise.all([
+              fetch("/monitor/summary", { cache: "no-store", headers: authHeaders() }),
+              fetch("/monitor/events?limit=60", { cache: "no-store", headers: authHeaders() }),
+            ]);
+            document.getElementById("auth-status").textContent =
+              sRes.status === 401 || eRes.status === 401 ? "请输入正确的使用密码后连接。" : "";
+            if (sRes.ok) renderSummary(await sRes.json());
+            if (eRes.ok) {
+              const data = await eRes.json();
+              latestEvents = data.events || [];
+              renderChart(latestEvents);
+              renderFrameFromState();
+              renderTable(latestEvents);
+            }
+          } catch (err) {
+            /* 网络波动时保留上一次数据 */
+          }
+        }
+
+        refresh();
+        setInterval(() => {
+          if (polling) refresh();
+        }, 2000);
+      })();
+    </script>
+  </body>
+</html>

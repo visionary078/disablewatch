@@ -165,13 +165,14 @@ class MiniCPMOAccessibilityRunner:
         prompt = (
             "根据用户这句话判断用意。只输出一行 JSON，不要解释。\n"
             '{"kind":"task|chat","intent":"找东西|指路|看价格|看障碍|问以前|先停下|其他",'
-            '"target":"短目标或空","summary":"一句口语"}\n'
+            '"target":"短目标或空","summary":"一句口语","safety_related":false}\n'
             "task 只用于找东西、指路、看价格、看障碍。问好、解释、为什么、什么意思、天气、新闻、今天发生的事是 chat。\n"
             "指路是问往哪边走、出入口或收银台在哪一侧，不是过马路。\n"
+            "涉及移动、交通、障碍、药品、火电、受伤等人身安全建议时，safety_related 必须为 true；普通闲聊为 false。\n"
             f"用户说：{spoken[:80]}"
         )
         try:
-            reply = self.gateway.complete_text(prompt, timeout=6)
+            reply = self.gateway.complete_text(prompt, timeout=2)
         except Exception:
             return ""
         return str(reply.text or "").strip()
@@ -315,12 +316,17 @@ class MiniCPMOAccessibilityRunner:
                 prompt=prompt,
                 profile_name=model_profile,
                 model_override=model_override,
+                max_tokens=192 if mode == "watch" else 512,
+                image_detail="low" if mode in {"watch", "live"} else "high",
             )
             self.last_profile = remote.profile
             self.last_model = remote.model
             raw_answer = remote.text
             parsed_raw = try_parse_json(raw_answer)
             parsed = normalize_result(parsed_raw) if parsed_raw else None
+            if mode == "watch" and parsed and any(term in str(parsed.get("speech") or "") for term in ("一句不超过", "字段说明", "填写实际观察")):
+                parsed.update(speech="画面不清楚，先停下确认。", action="画面不清楚，先停下确认。",
+                              direction="未确定", confidence="low", risk_level="high", target_visible=False)
             if parsed:
                 parsed = apply_distance_band(parsed, distance_band)
             answer = json.dumps(parsed, ensure_ascii=False) if parsed else raw_answer
@@ -493,6 +499,8 @@ def normalize_result(value: Dict[str, Any]) -> Dict[str, Any]:
         "slot": slot,
         "place_index": place_index,
         "target_visible": _as_optional_bool(value.get("target_visible")),
+        "target_match": value.get("target_match") if value.get("target_match") in {"exact", "candidate", "absent"} else "unknown",
+        "candidate_description": str(value.get("candidate_description") or "")[:60],
     }
 
 
@@ -643,6 +651,8 @@ def _mock_vision_result(question: str, extra_prompt: str = "") -> Dict[str, Any]
         return {
             "intent": "find_product",
             "scene": "货架区域",
+            "target_visible": True,
+            "target_match": "exact",
             "target": goal,
             "direction": "正前方",
             "proximity": "较近",
@@ -710,8 +720,9 @@ def humanize_search_speech(
         visible = result.get("target_visible", None)
         if visible is False:
             seen = False
-            direction = "未确定"
-            result["direction"] = "未确定"
+            if result.get("target_match") != "candidate" or not result.get("candidate_description"):
+                direction = "未确定"
+                result["direction"] = "未确定"
         elif visible is True:
             seen = direction in {"左侧", "左前方", "正前方", "右前方", "右侧"}
         else:

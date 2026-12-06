@@ -8,7 +8,7 @@ except ImportError:  # pragma: no cover
 from minicpmo_runner import MiniCPMOAccessibilityRunner
 from services.task_memory import TaskMemoryStore
 from services.sensing import band_from_tof_mm, object_found, sensors_for
-from services.utterance import understand_speech
+from services.utterance import object_location_target, understand_speech
 
 if TestClient is not None:
     from server import create_app
@@ -20,6 +20,12 @@ class UtteranceUnderstandingTests(unittest.TestCase):
         self.assertEqual(heard["source"], "rule")
         self.assertEqual(heard["intent"], "find_product")
         self.assertEqual(heard["label"], "找东西")
+
+    def test_location_question_keeps_the_object_as_target(self):
+        heard = understand_speech("告诉我可乐在哪")
+        self.assertEqual((heard["intent"], heard["target"]), ("find_product", "可乐"))
+        self.assertEqual(understand_speech("收银台在哪")["intent"], "find_cashier")
+        self.assertEqual(object_location_target("我在哪"), "")
 
     def test_model_json_overrides_a_misleading_sentence(self):
         heard = understand_speech(
@@ -73,6 +79,7 @@ class UtteranceUnderstandingTests(unittest.TestCase):
 
     def test_object_found_needs_a_place(self):
         seen = {
+            "target_visible": True, "target_match": "exact",
             "direction": "右前方",
             "confidence": "medium",
             "anchor": "柜子",
@@ -92,13 +99,35 @@ class UtteranceUnderstandingTests(unittest.TestCase):
 
 @unittest.skipIf(TestClient is None, "未安装 fastapi，跳过接口测试")
 class UtteranceInferTests(unittest.TestCase):
+    def test_location_is_not_a_detail_and_price_keeps_its_own_label(self):
+        runner = MiniCPMOAccessibilityRunner(mock=True)
+        runner.load()
+        client = TestClient(create_app(runner, app_token="secret", task_store=TaskMemoryStore()))
+        for text, expected_intent, expected_detail, target in (
+            ("告诉我可乐在哪", "find_product", "", "可乐"),
+            ("这瓶水多少钱", "read_price", "价格", None),
+        ):
+            with self.subTest(text=text):
+                response = client.post(
+                    "/infer",
+                    files={"image": ("scene.jpg", b"fake-jpeg", "image/jpeg")},
+                    data={"spoken_text": text, "session_id": text, "client": "phone", "mode": "precise"},
+                    headers={"X-App-Token": "secret"},
+                )
+                self.assertEqual(response.status_code, 200)
+                body = response.json()
+                self.assertEqual(body["task"]["intent"], expected_intent)
+                self.assertEqual(body["understanding"]["detail"], expected_detail)
+                if target:
+                    self.assertEqual(body["result"]["target"], target)
+
     def test_infer_uses_model_intent_instead_of_keywords(self):
         runner = MiniCPMOAccessibilityRunner(mock=True)
         runner.load()
         runner.classify_utterance = lambda text: (
             '{"intent":"指路","target":"出口","summary":"你是想离开这里"}'
         )
-        client = TestClient(create_app(runner, task_store=TaskMemoryStore()))
+        client = TestClient(create_app(runner, app_token="secret", task_store=TaskMemoryStore()))
         response = client.post(
             "/infer",
             files={"image": ("scene.jpg", b"fake-jpeg", "image/jpeg")},
@@ -111,8 +140,8 @@ class UtteranceInferTests(unittest.TestCase):
         self.assertEqual(body["understanding"]["label"], "指路")
         self.assertEqual(body["understanding"]["summary"], "你是想离开这里")
         self.assertEqual(body["task"]["intent"], "guide_way")
-        self.assertIn("稍向右", body["result"]["speech"])
-        self.assertIn("展示架", body["result"]["speech"])
+        self.assertIn("先停下", body["result"]["speech"])
+        self.assertIn("手杖", body["result"]["speech"])
         self.assertNotIn("正在帮你找", body["result"]["speech"])
         self.assertEqual(body["understanding"]["kind"], "task")
         self.assertTrue(body["sensors"]["camera"])
@@ -121,7 +150,7 @@ class UtteranceInferTests(unittest.TestCase):
     def test_small_talk_skips_the_camera_model(self):
         runner = MiniCPMOAccessibilityRunner(mock=True)
         runner.load()
-        client = TestClient(create_app(runner, task_store=TaskMemoryStore()))
+        client = TestClient(create_app(runner, app_token="secret", task_store=TaskMemoryStore()))
         response = client.post(
             "/infer",
             files={"image": ("scene.jpg", b"fake-jpeg", "image/jpeg")},
@@ -141,7 +170,7 @@ class UtteranceInferTests(unittest.TestCase):
         runner = MiniCPMOAccessibilityRunner(mock=True)
         runner.load()
         store = TaskMemoryStore()
-        client = TestClient(create_app(runner, task_store=store))
+        client = TestClient(create_app(runner, app_token="secret", task_store=store))
         headers = {"X-App-Token": "secret"}
         started = client.post(
             "/infer",
@@ -154,7 +183,7 @@ class UtteranceInferTests(unittest.TestCase):
         stopped = client.post(
             "/infer",
             files={"image": ("scene.jpg", b"fake-jpeg", "image/jpeg")},
-            data={"spoken_text": "不找了", "session_id": "cancel", "user_id": "user-cancel", "mode": "precise"},
+            data={"spoken_text": "停止寻找", "session_id": "cancel", "user_id": "user-cancel", "mode": "precise"},
             headers=headers,
         )
         self.assertEqual(stopped.status_code, 200)
@@ -169,7 +198,7 @@ class UtteranceInferTests(unittest.TestCase):
     def test_weather_note_is_spoken(self):
         runner = MiniCPMOAccessibilityRunner(mock=True)
         runner.load()
-        client = TestClient(create_app(runner, task_store=TaskMemoryStore()))
+        client = TestClient(create_app(runner, app_token="secret", task_store=TaskMemoryStore()))
         response = client.post(
             "/infer",
             files={"image": ("scene.jpg", b"fake-jpeg", "image/jpeg")},
@@ -190,7 +219,7 @@ class UtteranceInferTests(unittest.TestCase):
     def test_task_uses_tof_millimetres_as_a_band(self):
         runner = MiniCPMOAccessibilityRunner(mock=True)
         runner.load()
-        client = TestClient(create_app(runner, task_store=TaskMemoryStore()))
+        client = TestClient(create_app(runner, app_token="secret", task_store=TaskMemoryStore()))
         response = client.post(
             "/infer",
             files={"image": ("scene.jpg", b"fake-jpeg", "image/jpeg")},
@@ -209,9 +238,9 @@ class UtteranceInferTests(unittest.TestCase):
         self.assertEqual(body["result"]["distance_band"], "一臂")
         self.assertIn("一臂远", body["result"]["speech"])
         self.assertNotIn("看起来已接近", body["result"]["speech"])
-        self.assertTrue(body["task"]["found"])
+        self.assertTrue(body["task"]["located"])
         self.assertTrue(body["sensors"]["camera"])
-        self.assertFalse(body["sensors"]["tof"])
+        self.assertTrue(body["sensors"]["tof"])
         self.assertNotIn("米", body["result"]["speech"])
         self.assertNotIn("500", body["result"]["speech"])
 
@@ -219,7 +248,7 @@ class UtteranceInferTests(unittest.TestCase):
     def test_explanations_reach_chat_through_the_infer_endpoint(self):
         runner = MiniCPMOAccessibilityRunner(mock=True)
         runner.load()
-        client = TestClient(create_app(runner, task_store=TaskMemoryStore()))
+        client = TestClient(create_app(runner, app_token="explain", task_store=TaskMemoryStore()))
         for text in ("为什么天是蓝的", "这是什么意思", "为什么价格上涨"):
             with self.subTest(text=text):
                 response = client.post("/infer",

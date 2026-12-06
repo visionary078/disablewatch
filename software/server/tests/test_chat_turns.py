@@ -48,6 +48,8 @@ class ChatTurnTests(unittest.TestCase):
 
     def test_weather_line_speaks_celsius(self):
         self.assertEqual(weather_line_from_text("上海", "Clear  +23°C"), "上海现在晴，大约23度。")
+        self.assertEqual(weather_line_from_text("北京", "Partly cloudy +20°C"), "北京现在多云，大约20度。")
+        self.assertEqual(weather_line_from_text("上海", "多云|+18°C"), "上海现在多云，大约18度。")
 
     def test_unnamed_weather_does_not_use_the_server_city(self):
         self.assertEqual(search_snippets("天气咋样"), [])

@@ -16,7 +16,7 @@ class ServerMiniProgramTests(unittest.TestCase):
     def setUp(self):
         runner = MiniCPMOAccessibilityRunner(mock=True)
         runner.load()
-        self.client = TestClient(create_app(runner))
+        self.client = TestClient(create_app(runner, app_token="secret"))
 
     def test_health_does_not_require_token(self):
         response = self.client.get("/health")
@@ -25,7 +25,7 @@ class ServerMiniProgramTests(unittest.TestCase):
         self.assertEqual(body["status"], "ok")
         self.assertTrue(body["glasses_ui"])
 
-    def test_infer_accepts_without_a_password(self):
+    def test_infer_does_not_require_app_token(self):
         response = self.client.post(
             "/infer",
             files={"image": ("scene.jpg", b"fake-jpeg", "image/jpeg")},
@@ -33,10 +33,10 @@ class ServerMiniProgramTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 200)
 
-    def test_infer_accepts_when_server_has_no_password(self):
+    def test_infer_allows_access_when_server_has_no_token(self):
         runner = MiniCPMOAccessibilityRunner(mock=True)
         runner.load()
-        client = TestClient(create_app(runner))
+        client = TestClient(create_app(runner, app_token=""))
         response = client.post(
             "/infer",
             files={"image": ("scene.jpg", b"fake-jpeg", "image/jpeg")},
@@ -79,14 +79,14 @@ class ServerMiniProgramTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         body = response.json()
         self.assertEqual(body["task"]["intent"], "find_product")
-        self.assertEqual(body["task"]["main_task"], "")
+        self.assertEqual(body["task"]["main_task"], "帮我找可乐")
         self.assertIn("可乐在你正前方", body["result"]["speech"])
         self.assertIn("货架", body["result"]["speech"])
         self.assertEqual(body["result"]["target"], "可乐")
-        self.assertTrue(body["task"]["found"])
-        self.assertEqual(body["task"]["decision"], "done")
+        self.assertTrue(body["task"]["located"])
+        self.assertEqual(body["task"]["decision"], "located")
         self.assertTrue(body["sensors"]["camera"])
-        self.assertFalse(body["sensors"]["tof"])
+        self.assertTrue(body["sensors"]["tof"])
 
         live = self.client.post(
             "/infer",
@@ -100,8 +100,8 @@ class ServerMiniProgramTests(unittest.TestCase):
         )
         self.assertEqual(live.status_code, 200)
         live_body = live.json()
-        self.assertFalse(live_body["task"]["found"])
-        self.assertEqual(live_body["understanding"]["kind"], "watch")
+        self.assertTrue(live_body["task"]["located"])
+        self.assertEqual(live_body["understanding"]["kind"], "task")
         self.assertEqual(live_body["understanding"]["agent"], "vision")
         self.assertTrue(live_body["sensors"]["camera"])
         self.assertNotIn("正在帮你找可乐", live_body["result"]["speech"] or "")
@@ -109,7 +109,7 @@ class ServerMiniProgramTests(unittest.TestCase):
     def test_infer_rejects_oversize_image(self):
         runner = MiniCPMOAccessibilityRunner(mock=True)
         runner.load()
-        client = TestClient(create_app(runner, max_upload_bytes=8))
+        client = TestClient(create_app(runner, app_token="secret", max_upload_bytes=8))
         response = client.post(
             "/infer",
             files={"image": ("scene.jpg", b"1234567890", "image/jpeg")},
@@ -125,7 +125,7 @@ class ServerMiniProgramTests(unittest.TestCase):
             if resource.endswith("boot.js"):
                 self.assertEqual(response.status_code, 404)
 
-    def test_nonascii_token_is_rejected_without_server_error(self):
+    def test_nonascii_token_header_does_not_crash_models(self):
         response = self.client.get("/models", headers=[(b"X-App-Token", b"\xff")])
         self.assertEqual(response.status_code, 200)
 

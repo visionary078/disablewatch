@@ -43,6 +43,21 @@ DAY_SUMMARY_RE = re.compile(
     r"帮我总结|总结一下|今天怎么样|今天有什么事|刚才有什么事|这一天"
 )
 NEWS_RE = re.compile(r"新闻|大事|热点|头条")
+OBJECT_LOCATION_RE = re.compile(
+    r"^(?:请|帮我|告诉我|帮我看看|我想知道)*"
+    r"(?P<target>[^，。！？?,\s]{1,12}?)(?:放|摆)?(?:在|到)(?:哪里|哪儿|哪边|哪侧|哪)"
+    r"[了呢啊呀吗。！？?]*$"
+)
+
+
+def object_location_target(text: str) -> str:
+    match = OBJECT_LOCATION_RE.fullmatch(str(text or "").strip())
+    if not match:
+        return ""
+    target = match.group("target")
+    if re.search(r"^(?:我|我们|你|他|她|它|这里|现在|下一步|应该)|怎么|往|走|去|多少|什么|天气|新闻", target):
+        return ""
+    return target
 
 
 def is_day_summary(text: str) -> bool:
@@ -109,9 +124,24 @@ def understand_speech(text: str, model_text: str = "") -> dict:
         return _pack(ruled, "rule", "", "")
     if CHAT_RE.search(spoken):
         return _pack("", "rule", "", "")
+    target = object_location_target(spoken)
+    if target:
+        return _pack("find_product", "rule", target, "")
     if not ruled and looks_like_product_request(spoken):
         ruled = "find_product"
     return _pack(ruled, "rule", "", "")
+
+
+def has_explicit_intent(text: str) -> bool:
+    """Skip a remote classification only for complete, unambiguous commands."""
+    spoken = str(text or "").strip().rstrip("。！!？?")
+    if is_cancel(spoken) or spoken in {"你好", "谢谢", "再见", "你在吗", "在吗"}:
+        return True
+    if re.fullmatch(r"(?:前面|眼前|这里|路面)(?:有|有没有|是否有)(?:障碍|台阶|危险)(?:吗|么|呢)?", spoken):
+        return True
+    if ANSWER_RE.search(spoken) or re.search(r"不是|不想|不要|别|如果|假如|药|刀|烫|漏电|受伤|安全|危险|马路|车辆", spoken):
+        return False
+    return bool(re.match(r"^(?:请|麻烦)?(?:帮我|给我|我要|我想)?(?:找|寻找|看看|看一下|读一下).{1,20}$", spoken))
 
 
 def _pack(intent: str, source: str, target: str, summary: str) -> dict:

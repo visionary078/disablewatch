@@ -214,13 +214,13 @@ class LongMemoryInferTests(unittest.TestCase):
         self.assertEqual(memory.searches, 0)
         self.assertEqual(memory.writes, [])
         self.assertEqual(first.json()["memory"]["finds"], ["常找可乐"])
-        self.assertTrue(first.json()["task"]["found"])
+        self.assertTrue(first.json()["task"]["located"])
         live = self._infer(client, session_id="cache", user_id="user-2", mode="live")
         self.assertEqual(live.status_code, 200)
         self.assertEqual(memory.searches, 0)
-        self.assertEqual(live.json()["understanding"]["kind"], "watch")
+        self.assertEqual(live.json()["understanding"]["kind"], "task")
         self.assertTrue(live.json()["sensors"]["camera"])
-        self.assertNotIn("可乐", live.json()["result"]["speech"] or "")
+        self.assertIn("可乐", live.json()["result"]["speech"] or "")
 
     def test_other_memory_key_cannot_read_highlights(self):
         service = LongMemoryService(enabled=False)
