@@ -172,8 +172,6 @@
           body.append("mode", "precise");
           body.append("client", "memory-try");
           const headers = { "X-Memory-Key": memoryKey() };
-          const token = localStorage.getItem("glassesToken") || "";
-          if (token) headers["X-App-Token"] = token;
           const res = await fetch("/infer", { method: "POST", body, headers });
           const payload = await res.json().catch(() => ({}));
           if (!res.ok) throw new Error(payload.detail || "识别失败");

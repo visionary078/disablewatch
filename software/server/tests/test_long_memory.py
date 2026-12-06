@@ -113,7 +113,6 @@ class LongMemoryInferTests(unittest.TestCase):
         return TestClient(
             create_app(
                 runner,
-                app_token="secret",
                 task_store=TaskMemoryStore(),
                 long_memory=memory,
             )

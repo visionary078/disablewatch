@@ -82,7 +82,7 @@ class ASRServerTests(unittest.TestCase):
     def setUp(self):
         runner = MiniCPMOAccessibilityRunner(mock=True)
         runner.load()
-        self.client = TestClient(create_app(runner, app_token="secret"))
+        self.client = TestClient(create_app(runner))
 
     def test_asr_mock_contract(self):
         response = self.client.post(
@@ -95,12 +95,12 @@ class ASRServerTests(unittest.TestCase):
         self.assertEqual(body["text"], MOCK_ASR_TEXT)
         self.assertIn("latency_ms", body)
 
-    def test_asr_rejects_missing_token(self):
+    def test_asr_accepts_without_a_password(self):
         response = self.client.post(
             "/asr",
             files={"audio": ("recording.mp3", b"fake-audio", "audio/mpeg")},
         )
-        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.status_code, 200)
 
     def test_health_reports_asr(self):
         response = self.client.get("/health")
@@ -117,11 +117,11 @@ class ASRConcurrencyTests(unittest.IsolatedAsyncioTestCase):
 
         runner = MiniCPMOAccessibilityRunner(mock=True)
         runner.load()
-        app = create_app(runner, app_token="asr429")
+        app = create_app(runner)
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://test"
         ) as client:
-            lock = ASR_LOCKS["asr429"]
+            lock = ASR_LOCKS["local"]
             await lock.acquire()
             try:
                 response = await client.post(

@@ -153,7 +153,7 @@ hardware/                 眼镜方案、策划案、上机检查
 | POST | `/asr` | 眼镜页上传音频。没配置时返回 501 |
 | GET | `/glasses/` | 眼镜识别页。`/glasses/look.html` 是造型页 |
 
-口令放在请求头 `X-App-Token`，和服务器环境变量 `APP_TOKEN` 一致。图片只接受 jpg、png、webp，默认最大 5 MB。口令不对是 401，图太大是 413，上一帧还在识别是 429。
+图片只接受 jpg、png、webp，默认最大 5 MB。图太大是 413，上一帧还在识别是 429。网页不再填写使用密码。
 
 模型配置在 `software/server/model_profiles.json`。密钥只写环境变量名，不写进仓库。当前默认 `primary` 是硅基流动千问 `Qwen/Qwen3.8-27B`，思考关闭；实际运行时环境变量可以覆盖它。`backup` 还是占位地址。
 

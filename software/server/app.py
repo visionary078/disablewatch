@@ -21,8 +21,6 @@ RISK_LABELS = {
 }
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
-APP_TOKEN_READY = bool(os.getenv("APP_TOKEN", "").strip())
-
 CUSTOM_CSS = """
 .gradio-container { max-width: 1280px !important; }
 #action-output textarea {
@@ -149,10 +147,7 @@ def build_app(runner: MiniCPMOAccessibilityRunner) -> gr.Blocks:
         gr.Markdown(
             "软件本体不加载本地模型权重；通过标准模型 API 分析图片。可在配置文件中添加和切换不同视觉模型。"
         )
-        gr.Markdown(
-            "网页在本机的 `/glasses/`。业务口令只放在服务器的 `APP_TOKEN` 里，这个页面不显示口令。"
-            + ("服务器已配置口令。" if APP_TOKEN_READY else "当前服务器还没有配置口令。")
-        )
+        gr.Markdown("网页在本机的 `/glasses/`。打开就能用，不再填写使用密码。")
         gr.Markdown(
             "**安全提示：本系统仅提供环境信息辅助，不替代导盲杖、导盲犬、无障碍设施或人工协助。请勿仅依赖本系统进行道路穿越或高风险移动。**",
             elem_id="safety-note",

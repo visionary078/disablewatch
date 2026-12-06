@@ -34,7 +34,6 @@ cp .env.example .env
 export MODEL_API_BASE_URL="https://你的视觉模型服务/v1"
 export MODEL_NAME="视觉模型ID"
 export MODEL_API_KEY="模型密钥"
-export APP_TOKEN="给小程序用的业务口令"
 export MAX_UPLOAD_BYTES=5242880
 ```
 
@@ -185,8 +184,6 @@ VisionKit 深度和部分相机帧能力在开发者工具里可能不可用，*
 
 **健康检查失败：** 先在服务器本机 `curl /health`，再查 Nginx 证书和微信合法域名。
 
-**401 业务口令无效：** 服务器必须设置 `APP_TOKEN`。没设置，或和小程序里填的不一致，识别、语音和记忆接口都返回 401。`/health` 仍然不需要口令。
-
 **413 图片过大：** 实时模式已用普通画质；仍失败时调低 `MAX_UPLOAD_BYTES` 对应的客户端拍照质量，或提高服务器上限。
 
 **TTS 501：** 未安装 `edge-tts`。执行 `pip install edge-tts` 后重启服务。
@@ -203,7 +200,7 @@ VisionKit 深度和部分相机帧能力在开发者工具里可能不可用，*
 http://127.0.0.1:8000/glasses/
 ```
 
-长按顶部标题，在设置里填写和服务器 `APP_TOKEN` 相同的口令。不要把口令放在网址里。新的域名还没接上，不要用以前的地址。
+打开页面就能说话。新的域名还没接上，不要用以前的地址。
 
 本机 Mock：
 

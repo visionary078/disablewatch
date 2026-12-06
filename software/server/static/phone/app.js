@@ -3,13 +3,10 @@
   const NOTES_KEY = "phone-journal-v1";
   const USER_KEY = "phone-journal-user";
   const API_KEY = "phone-journal-api";
-  const TOKEN_KEY = "phone-journal-token";
-
   const subtitleEl = document.getElementById("subtitle");
   const talkEl = document.getElementById("talk");
   const settingsEl = document.getElementById("settings");
   const apiEl = document.getElementById("api");
-  const tokenEl = document.getElementById("token");
   const voice = { recording: false, recorder: null, chunks: [], stream: null, audio: null, browser: null, browserText: "", speakToken: 0 };
   const ttsCache = new Map();
 
@@ -26,13 +23,8 @@
     return (localStorage.getItem(API_KEY) || location.origin).replace(/\/$/, "");
   }
 
-  function tokenHeader() {
-    const token = localStorage.getItem(TOKEN_KEY) || "";
-    return token ? { "X-App-Token": token } : {};
-  }
-
   function jsonHeaders() {
-    return Object.assign({ "Content-Type": "application/json" }, tokenHeader());
+    return { "Content-Type": "application/json" };
   }
 
   function loadNotes() {
@@ -223,7 +215,7 @@
     }
     const body = new FormData();
     body.append("audio", wav, "speech.wav");
-    const response = await fetch(`${apiBase()}/asr`, { method: "POST", headers: tokenHeader(), body });
+    const response = await fetch(`${apiBase()}/asr`, { method: "POST", body });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(payload.detail || "没听清");
     return String(payload.text || "").trim();
@@ -329,12 +321,11 @@
   document.getElementById("open-settings").addEventListener("click", () => {
     settingsEl.classList.toggle("hidden");
     apiEl.value = apiBase();
-    tokenEl.value = localStorage.getItem(TOKEN_KEY) || "";
+    localStorage.removeItem("phone-journal-token");
   });
 
   document.getElementById("save-settings").addEventListener("click", () => {
     localStorage.setItem(API_KEY, apiEl.value.trim() || location.origin);
-    localStorage.setItem(TOKEN_KEY, tokenEl.value.trim());
     settingsEl.classList.add("hidden");
   });
 

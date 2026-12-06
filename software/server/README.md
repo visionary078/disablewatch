@@ -200,13 +200,12 @@ curl http://127.0.0.1:8000/health
 curl http://127.0.0.1:8000/models
 ```
 
-服务器必须设置 `APP_TOKEN`，请求头带 `X-App-Token`。没设置时，识别、语音和记忆接口返回 401。部署步骤见仓库根目录 [`DEPLOY.md`](../DEPLOY.md)。
+识别、语音、播报和记忆不再核对使用密码。监控页 `/monitor` 在设置了 `APP_TOKEN` 时仍要请求头 `X-App-Token`。部署步骤见仓库根目录 [`DEPLOY.md`](../DEPLOY.md)。
 
 图片推理：
 
 ```bash
 curl -X POST http://127.0.0.1:8000/infer \
-  -H "X-App-Token: 你的业务口令" \
   -F "image=@examples/entrance_01.jpg" \
   -F "question=入口在哪个方向？请先提醒风险。" \
   -F "model_profile=primary" \
@@ -219,7 +218,6 @@ curl -X POST http://127.0.0.1:8000/infer \
 
 ```bash
 curl -X POST http://127.0.0.1:8000/tts \
-  -H "X-App-Token: 你的业务口令" \
   -H "Content-Type: application/json" \
   -d '{"text":"注意前方有展示架。入口在右前方，请先停下确认。"}' \
   --output speech.mp3
@@ -278,7 +276,7 @@ scripts/                # Windows/Linux 启动脚本
 ## 安全边界
 
 本软件只提供环境信息辅助，不替代导盲杖、导盲犬、无障碍设施或人工协助。视觉模型可能产生误判；对于道路穿越、车辆、台阶和其他高风险环境，用户必须停下并使用可靠辅助方式再次确认。
-眼镜页不会向浏览器注入服务器口令，也不提供口令下载接口。首次使用时在连接设置中手动填写 `APP_TOKEN`；网页只把用户输入的口令发送给本站接口。
+眼镜页不再填写使用密码，也不会下发服务器口令。监控页单独使用 `APP_TOKEN`。
 
 ## MCP 接口
 

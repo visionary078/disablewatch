@@ -172,7 +172,7 @@ class SpeechLoopServerTests(unittest.TestCase):
             )
 
         runner.infer_image = infer_image
-        app = create_app(runner, app_token="secret", task_store=TaskMemoryStore())
+        app = create_app(runner, task_store=TaskMemoryStore())
         first_client = TestClient(app)
         second_client = TestClient(app)
         holder = {}
@@ -217,7 +217,7 @@ class SpeechOrderingTests(unittest.IsolatedAsyncioTestCase):
         self.runner.load()
         self.client = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=create_app(
-                self.runner, app_token="ordering", task_store=self.store)),
+                self.runner, task_store=self.store)),
             base_url="http://test", headers={"X-App-Token": "ordering"})
 
     async def asyncTearDown(self):

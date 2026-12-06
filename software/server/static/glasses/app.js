@@ -32,7 +32,6 @@
     preciseBtn: document.getElementById("precise-btn"),
     stopBtn: document.getElementById("stop-btn"),
     apiInput: null,
-    tokenInput: document.getElementById("token-input"),
     saveSettings: document.getElementById("save-settings"),
     closeSettings: document.getElementById("close-settings"),
   };
@@ -255,21 +254,13 @@
     return path.charAt(0) === "/" ? path : `/${path}`;
   }
 
-  function pageToken() {
-    return (localStorage.getItem("glassesToken") || "").trim();
-  }
-
   function showHeard(text) {
     const heard = document.getElementById("heard");
     if (heard) heard.textContent = text ? `听到：${text}` : "";
   }
 
   function headers(extra) {
-    const token = pageToken();
     const next = extra ? Object.assign({}, extra) : {};
-    if (token) {
-      next["X-App-Token"] = token;
-    }
     next["X-Memory-Key"] = memoryKey();
     return next;
   }
@@ -1705,12 +1696,12 @@
   });
 
   function openSettings(fromGate) {
-    if (!els.settings || !els.tokenInput) return;
+    if (!els.settings) return;
     if (els.apiInput) els.apiInput.value = "";
-    els.tokenInput.value = pageToken();
     els.settings.dataset.fromGate = fromGate ? "1" : "0";
     els.settings.classList.remove("hidden");
-    els.tokenInput.focus();
+    const focusTarget = document.getElementById("replay-guide") || document.getElementById("close-settings");
+    if (focusTarget) focusTarget.focus();
   }
 
   function closeSettings(saved) {
@@ -1720,10 +1711,9 @@
   }
 
   function saveSettings() {
-    if (!els.tokenInput) return;
     localStorage.removeItem("glassesApi");
     localStorage.setItem("glassesApiChosen", "0");
-    localStorage.setItem("glassesToken", els.tokenInput.value.trim());
+    localStorage.removeItem("glassesToken");
     closeSettings(true);
   }
 

@@ -10,7 +10,7 @@
 pip install -r requirements-server.txt
 ```
 
-服务器继续配置 `MODEL_API_KEY`、`APP_TOKEN`。另设置：
+服务器继续配置 `MODEL_API_KEY`。网页不再使用 `APP_TOKEN`。另设置：
 
 ```sh
 export MCP_CLIENT_TOKENS='{"alice":"replace-with-an-independent-random-token-at-least-32-chars","bob":"replace-with-a-different-independent-random-token-at-least-32-chars"}'
@@ -18,7 +18,7 @@ export MCP_ALLOWED_HOSTS='localhost,localhost:*,127.0.0.1,127.0.0.1:*,mcp.exampl
 python server.py --host 127.0.0.1 --port 8000
 ```
 
-示例令牌必须替换。可用 `python -c "import secrets; print(secrets.token_urlsafe(32))"` 为每个调用者生成独立令牌，把实际值写入服务器环境变量，不提交到 Git。`MCP_CLIENT_TOKENS={}` 时接口关闭，返回 503。令牌不足 32 字符、重复，或与网站口令/模型 Key 相同会阻止启动。
+示例令牌必须替换。可用 `python -c "import secrets; print(secrets.token_urlsafe(32))"` 为每个调用者生成独立令牌，把实际值写入服务器环境变量，不提交到 Git。`MCP_CLIENT_TOKENS={}` 时接口关闭，返回 503。令牌不足 32 字符、重复，或与模型 Key 相同会阻止启动。
 
 对外使用 HTTPS，并将 `MCP_ALLOWED_HOSTS` 配成实际域名；非标准端口须带端口。保留 Host/Origin 校验。网页 MCP 客户端还需准确配置 `MCP_ALLOWED_ORIGINS`，当前没有启用跨域 CORS，浏览器直连需要部署方另行配置受信来源。
 
@@ -39,9 +39,11 @@ python server.py --host 127.0.0.1 --port 8000
 }
 ```
 
-具体配置入口随客户端而异。这里只有独立 Bearer 令牌认证，没有 OAuth 登录/动态注册；仅支持 OAuth 的客户端需要另外接入授权服务。不要把令牌放在网址里，也不要向别人分发 `MODEL_API_KEY` 或网站 `APP_TOKEN`。
+具体配置入口随客户端而异。这里只有独立 Bearer 令牌认证，没有 OAuth 登录/动态注册；仅支持 OAuth 的客户端需要另外接入授权服务。不要把令牌放在网址里，也不要把 `MODEL_API_KEY` 交给调用者。
 
 ## 可用工具
+
+MCP 会话编号用调用者独立令牌参与 HMAC 计算。匿名网页请求不能只根据调用者名字和会话名称推算编号，从而覆盖或取消 MCP 任务。更换调用者令牌会开始新的会话。
 
 | 工具 | 输入与用途 |
 |---|---|

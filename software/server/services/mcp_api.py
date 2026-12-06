@@ -19,14 +19,14 @@ from minicpmo_runner import sanitize_chat
 from services.chat_turns import ChatTurnStore
 
 
-def _client_tokens(server_token: str, runner) -> dict[str, str]:
+def _client_tokens(runner) -> dict[str, str]:
     try:
         tokens = json.loads(os.getenv("MCP_CLIENT_TOKENS", "{}"))
     except (TypeError, ValueError) as exc:
         raise ValueError("MCP_CLIENT_TOKENS must be a JSON object") from exc
     if not isinstance(tokens, dict):
         raise ValueError("MCP_CLIENT_TOKENS must map client names to access tokens")
-    forbidden = {server_token, os.getenv("MODEL_API_KEY", ""), getattr(runner, "api_key", "")}
+    forbidden = {os.getenv("MODEL_API_KEY", ""), getattr(runner, "api_key", "")}
     forbidden.update(value for name, value in os.environ.items() if name.endswith("_API_KEY"))
     gateway = getattr(runner, "gateway", None)
     forbidden.update(getattr(p, "api_key", "") for p in (getattr(gateway, "profiles", {}) or {}).values())
@@ -83,10 +83,10 @@ class MCPAccess:
         await self.app(scope, receive, send)
 
 
-def install_mcp(app, runner, server_token: str, upload_limit: int) -> None:
-    tokens = _client_tokens(server_token, runner)
+def install_mcp(app, runner, upload_limit: int) -> None:
+    tokens = _client_tokens(runner)
     limit = ((upload_limit + 2) // 3) * 4 + 65536
-    if not tokens or not server_token:
+    if not tokens:
         app.router.routes.append(Route("/mcp", MCPAccess(None, {}, limit), methods=["GET", "POST", "DELETE"]))
         return
 
@@ -106,11 +106,12 @@ def install_mcp(app, runner, server_token: str, upload_limit: int) -> None:
         if not client:
             raise ToolError("MCP client identity is missing")
         value = json.dumps(["mcp", client, str(supplied or "default")[:128]], ensure_ascii=False)
-        return hashlib.sha256(value.encode()).hexdigest()
+        # Public web routes also accept session IDs. Keep MCP IDs unguessable
+        # without this caller's independent credential.
+        return hmac.new(tokens[client].encode(), value.encode(), hashlib.sha256).hexdigest()
 
     async def call_api(path, *, data, files=None):
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://localhost",
-                                     headers={"X-App-Token": server_token}) as client:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://localhost") as client:
             response = await client.post(path, data=data, files=files)
         if response.status_code >= 400:
             raise ToolError(f"Service request failed (HTTP {response.status_code})")
