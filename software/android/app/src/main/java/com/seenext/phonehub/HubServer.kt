@@ -204,7 +204,7 @@ class HubServer(
             val decision = FrameRules.frameAction(inflight > 0, spoken.isNotEmpty(), cameraOn)
             if (decision == FrameRules.DROP) return@synchronized FrameRules.DROP
             if (decision == FrameRules.STORE) return@synchronized FrameRules.STORE
-            if (inflight > 0) return@synchronized FrameRules.DROP
+            if (inflight >= 2) return@synchronized FrameRules.DROP
             pendingSpoken = ""
             inflight += 1
             val useMode = if (spoken.isNotEmpty()) "precise" else "live"
@@ -233,7 +233,7 @@ class HubServer(
             if (jpeg == null) {
                 pendingSpoken = spoken
                 json(409, """{"error":"还没看到画面"}""")
-            } else if (inflight > 0) {
+            } else if (inflight >= 2) {
                 pendingSpoken = spoken
                 json(202, """{"status":"queued"}""")
             } else {
@@ -427,8 +427,8 @@ class HubServer(
     private fun finishInference() {
         val follow = synchronized(lock) {
             inflight = (inflight - 1).coerceAtLeast(0)
-            val frame = latest
-            if (!running.get() || inflight != 0 || frame == null || pendingSpoken.isEmpty()) return
+            val frame = freshFrame()
+            if (!running.get() || inflight >= 2 || frame == null || pendingSpoken.isEmpty()) return
             (frame to pendingSpoken).also {
                 pendingSpoken = ""
                 inflight += 1
