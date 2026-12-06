@@ -1,7 +1,7 @@
 """语音识别（ASR）通道。
 
 小程序默认用 wx.getRecorderManager 录音后上传本接口。
-mock 模式返回固定中文，便于无密钥联调。
+mock 模式不编一句用户没说过的话，只说明这台听不到。
 真实通道走 OpenAI 兼容 /audio/transcriptions（如硅基流动 SenseVoice）。
 """
 
@@ -16,7 +16,7 @@ import urllib.error
 import urllib.request
 from typing import Any, Dict
 
-MOCK_ASR_TEXT = "请帮我找目标商品，先提醒风险，再给出方向。"
+MOCK_ASR_TEXT = ""
 
 
 class ASRServiceError(RuntimeError):
@@ -57,7 +57,7 @@ class ASRHandler:
     async def transcribe(self, audio: bytes, filename: str = "audio.mp3") -> Dict[str, Any]:
         started = time.perf_counter()
         if self.mock:
-            return {"text": MOCK_ASR_TEXT, "latency_ms": _elapsed_ms(started)}
+            return {"text": "", "latency_ms": _elapsed_ms(started)}
         if not self.base_url:
             raise RuntimeError("ASR 服务未配置，请设置 ASR_API_BASE_URL。")
         transcribe = _transcribe_mimo if self.provider == "mimo" else _transcribe_remote

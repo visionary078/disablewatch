@@ -803,7 +803,13 @@
       return;
     }
     if (state.inferring && mode !== "precise") return;
-    if (!els.preview.videoWidth) return;
+    if (!els.preview.videoWidth) {
+      if (mode === "precise" && spoken) {
+        setStatus("没有画面", cues.noPicture);
+        await speak(cues.noPicture);
+      }
+      return;
+    }
     state.inflightCount += 1;
     state.inferring = state.inflightCount > 0;
     const epoch = state.taskEpoch;
@@ -1068,6 +1074,24 @@
     }
   }
 
+  function waitForPicture(ms) {
+    const start = Date.now();
+    return new Promise((resolve) => {
+      const tick = () => {
+        if (els.preview && els.preview.videoWidth > 0 && els.preview.videoHeight > 0) {
+          resolve(true);
+          return;
+        }
+        if (Date.now() - start >= ms) {
+          resolve(false);
+          return;
+        }
+        setTimeout(tick, 100);
+      };
+      tick();
+    });
+  }
+
   async function openCamera(options) {
     const epoch = state.mediaEpoch;
     const announce = !options || options.announce !== false;
@@ -1083,7 +1107,8 @@
       });
     } catch (error) {
       const denied = error && (error.name === "NotAllowedError" || error.name === "PermissionDeniedError");
-      const message = denied ? "请允许使用摄像头。" : "没有找到可用的摄像头。";
+      const missing = error && (error.name === "NotFoundError" || error.name === "DevicesNotFoundError");
+      const message = denied ? cues.needCamera : missing ? cues.noCamera : cues.noPicture;
       setStatus(denied ? "需要摄像头权限" : "无法打开摄像头", message);
       if (announce) await speak(message);
       return false;
@@ -1110,13 +1135,23 @@
     state.stream = videoStream;
     els.preview.srcObject = state.stream;
     els.preview.muted = true;
-    els.preview.classList.add("is-live");
     try {
       await els.preview.play();
     } catch (error) {
-      /* 自动播放被拦住时，画面仍会在有帧之后显示。 */
+      /* 还没点过屏幕时，有的浏览器会先拦住播放。 */
     }
     if (epoch !== state.mediaEpoch) return false;
+    const pictured = await waitForPicture(1200);
+    if (epoch !== state.mediaEpoch) return false;
+    if (!pictured) {
+      els.preview.classList.remove("is-live");
+      const button = document.getElementById("open-camera");
+      if (button) button.textContent = "没有画面。点这里再打开。";
+      setStatus("没有画面", cues.noPicture);
+      if (announce) await speak(cues.noPicture);
+      return false;
+    }
+    els.preview.classList.add("is-live");
     state.running = true;
     if (els.talkBtn) els.talkBtn.disabled = false;
     if (!state.recording) setStatus("摄像头已打开", "左滑按住说话，上滑精确确认，下滑关闭。");

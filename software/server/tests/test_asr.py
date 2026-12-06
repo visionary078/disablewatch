@@ -7,14 +7,14 @@ from fastapi.testclient import TestClient
 
 from minicpmo_runner import MiniCPMOAccessibilityRunner
 from server import ASR_LOCKS, _build_asr_handler, create_app
-from services.asr import ASRHandler, MOCK_ASR_TEXT
+from services.asr import ASRHandler
 
 
 class ASRHandlerTests(unittest.IsolatedAsyncioTestCase):
     async def test_mock_returns_text(self):
         handler = ASRHandler(mock=True)
         result = await handler.transcribe(b"fake-audio", "recording.mp3")
-        self.assertEqual(result["text"], MOCK_ASR_TEXT)
+        self.assertEqual(result["text"], "")
         self.assertIn("latency_ms", result)
 
     async def test_unconfigured_raises(self):
@@ -92,7 +92,7 @@ class ASRServerTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 200)
         body = response.json()
-        self.assertEqual(body["text"], MOCK_ASR_TEXT)
+        self.assertEqual(body["text"], "")
         self.assertIn("latency_ms", body)
 
     def test_asr_accepts_without_a_password(self):
