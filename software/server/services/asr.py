@@ -7,6 +7,7 @@ mock 模式返回固定中文，便于无密钥联调。
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import time
@@ -18,6 +19,20 @@ from typing import Any, Dict
 MOCK_ASR_TEXT = "请帮我找目标商品，先提醒风险，再给出方向。"
 
 
+class ASRServiceError(RuntimeError):
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+
+def _upstream_error(status: int) -> ASRServiceError:
+    if status in {401, 403}:
+        return ASRServiceError("asr_auth_failed", "语音识别服务鉴权失败，请检查服务平台、密钥和权限。")
+    if status == 429:
+        return ASRServiceError("asr_rate_limited", "语音识别服务繁忙，请稍后再试。")
+    return ASRServiceError("asr_unavailable", "语音识别服务暂时不可用，请稍后再试。")
+
+
 class ASRHandler:
     def __init__(
         self,
@@ -25,7 +40,7 @@ class ASRHandler:
         base_url: str = "",
         api_key: str = "",
         model: str = "",
-        timeout: int = 30,
+        timeout: int = 8,
         provider: str = "",
     ) -> None:
         self.mock = mock
@@ -46,14 +61,18 @@ class ASRHandler:
         if not self.base_url:
             raise RuntimeError("ASR 服务未配置，请设置 ASR_API_BASE_URL。")
         transcribe = _transcribe_mimo if self.provider == "mimo" else _transcribe_remote
-        text = transcribe(
-            self.base_url,
-            self.api_key,
-            self.model,
-            audio,
-            filename,
-            self.timeout,
-        )
+        async def request():
+            for attempt in range(2):
+                try:
+                    return await asyncio.to_thread(transcribe, self.base_url, self.api_key, self.model,
+                                                   audio, filename, min(self.timeout, 4))
+                except ASRServiceError as exc:
+                    if attempt or exc.code not in {"asr_timeout", "asr_network", "asr_unavailable"}:
+                        raise
+        try:
+            text = await asyncio.wait_for(request(), timeout=self.timeout)
+        except asyncio.TimeoutError as exc:
+            raise ASRServiceError("asr_timeout", "语音识别超时，请再说一次。") from exc
         return {"text": text, "latency_ms": _elapsed_ms(started)}
 
 
@@ -95,10 +114,11 @@ def _transcribe_mimo(
         with urllib.request.urlopen(request, timeout=timeout) as response:
             raw = response.read().decode("utf-8", errors="replace")
     except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")[:200]
-        raise RuntimeError(f"ASR 服务返回 HTTP {exc.code}: {detail}") from exc
+        raise _upstream_error(exc.code) from exc
+    except TimeoutError as exc:
+        raise ASRServiceError("asr_timeout", "语音识别超时，请再说一次。") from exc
     except urllib.error.URLError as exc:
-        raise RuntimeError(f"无法连接 ASR 服务：{exc.reason}") from exc
+        raise ASRServiceError("asr_network", "语音识别连接失败，请重试。") from exc
     try:
         body = json.loads(raw)
         content = body["choices"][0]["message"]["content"]
@@ -106,7 +126,7 @@ def _transcribe_mimo(
         raise RuntimeError("ASR 服务返回的内容无法读取。") from exc
     text = content.strip() if isinstance(content, str) else str(content or "").strip()
     if not text:
-        raise RuntimeError("ASR 服务返回了空文本。")
+        raise ASRServiceError("asr_no_speech", "未听到语音输入，请重新说话。")
     return text
 
 
@@ -147,17 +167,18 @@ def _transcribe_remote(
         with urllib.request.urlopen(request, timeout=timeout) as response:
             raw = response.read().decode("utf-8", errors="replace")
     except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")[:200]
-        raise RuntimeError(f"ASR 服务返回 HTTP {exc.code}: {detail}") from exc
+        raise _upstream_error(exc.code) from exc
+    except TimeoutError as exc:
+        raise ASRServiceError("asr_timeout", "语音识别超时，请再说一次。") from exc
     except urllib.error.URLError as exc:
-        raise RuntimeError(f"无法连接 ASR 服务：{exc.reason}") from exc
+        raise ASRServiceError("asr_network", "语音识别连接失败，请重试。") from exc
     try:
         payload = json.loads(raw)
     except ValueError as exc:
         raise RuntimeError("ASR 服务返回的不是合法 JSON。") from exc
     text = str((payload or {}).get("text") or "").strip()
     if not text:
-        raise RuntimeError("ASR 服务返回了空文本。")
+        raise ASRServiceError("asr_no_speech", "未听到语音输入，请重新说话。")
     return text
 
 

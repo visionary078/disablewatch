@@ -21,9 +21,7 @@ RISK_LABELS = {
 }
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
-QR_IMAGE_PATH = os.path.join(APP_DIR, "static", "miniprogram-qr.png")
-MINIPROGRAM_API_BASE = os.getenv("MINIPROGRAM_API_BASE", "https://watchapi.divesee.com")
-MINIPROGRAM_APP_TOKEN = os.getenv("APP_TOKEN", "2044b75d853197d2d06f048056369618")
+APP_TOKEN_READY = bool(os.getenv("APP_TOKEN", "").strip())
 
 CUSTOM_CSS = """
 .gradio-container { max-width: 1280px !important; }
@@ -35,12 +33,6 @@ CUSTOM_CSS = """
 }
 #risk-output textarea { font-size: 18px !important; font-weight: 700 !important; }
 #safety-note { border-left: 4px solid #b91c1c; padding-left: 12px; }
-#miniprogram-panel {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 16px;
-  padding: 8px 8px 4px 8px;
-}
 """
 
 SPEAK_JS = """
@@ -157,33 +149,10 @@ def build_app(runner: MiniCPMOAccessibilityRunner) -> gr.Blocks:
         gr.Markdown(
             "软件本体不加载本地模型权重；通过标准模型 API 分析图片。可在配置文件中添加和切换不同视觉模型。"
         )
-        with gr.Row(elem_id="miniprogram-panel"):
-            with gr.Column(scale=2, min_width=240):
-                qr_kwargs = {
-                    "label": "微信扫码体验小程序",
-                    "show_download_button": False,
-                    "interactive": False,
-                    "height": 280,
-                }
-                if os.path.isfile(QR_IMAGE_PATH):
-                    gr.Image(value=QR_IMAGE_PATH, **qr_kwargs)
-                else:
-                    gr.Markdown("体验版二维码文件缺失，请检查 `static/miniprogram-qr.png`。")
-            with gr.Column(scale=5):
-                gr.Markdown(
-                    f"""
-## 微信小程序体验版
-微信扫描左侧二维码，打开「爱总会看见体验版」。**该二维码 8 月 24 日前有效。**
-
-### 小程序 API 接入说明
-请在小程序「设置」页填写：
-
-- **服务器地址：** `{MINIPROGRAM_API_BASE}`
-- **业务口令（APP_TOKEN）：** `{MINIPROGRAM_APP_TOKEN}`
-
-接口对应：`GET /health`、`POST /infer`、`POST /tts`。请求头携带 `X-App-Token`。
-"""
-                )
+        gr.Markdown(
+            "网页在本机的 `/glasses/`。业务口令只放在服务器的 `APP_TOKEN` 里，这个页面不显示口令。"
+            + ("服务器已配置口令。" if APP_TOKEN_READY else "当前服务器还没有配置口令。")
+        )
         gr.Markdown(
             "**安全提示：本系统仅提供环境信息辅助，不替代导盲杖、导盲犬、无障碍设施或人工协助。请勿仅依赖本系统进行道路穿越或高风险移动。**",
             elem_id="safety-note",

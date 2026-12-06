@@ -19,8 +19,17 @@ from prompts import (
 from services.detail import detail_speech
 from services.fusion import direction_from_text, is_uncertain_speech
 from services.reference import ROW_LEVELS, choose_reference, clean_anchor, limit_form, place_clause
-from services.task_memory import detect_intent, speech_goal, _product_target
-from services.utterance import needs_live_info
+from services.task_memory import detect_intent, is_thing_name, speech_goal, _product_target
+from services.utterance import live_query, needs_live_info
+from services.web_search import search_snippets
+
+
+def prior_user_lines(history) -> bool:
+    for item in history or []:
+        if isinstance(item, dict) and item.get("role") == "user" and str(item.get("text") or "").strip():
+            return True
+    return False
+
 
 ALLOWED_DISTANCE_BANDS = {"半臂", "一臂", "一臂内", "较近", "较远", "无法判断"}
 DISTANCE_BAND_HINTS = {
@@ -156,27 +165,42 @@ class MiniCPMOAccessibilityRunner:
         prompt = (
             "根据用户这句话判断用意。只输出一行 JSON，不要解释。\n"
             '{"kind":"task|chat","intent":"找东西|指路|看价格|看障碍|问以前|先停下|其他",'
-            '"target":"短目标或空","summary":"一句口语"}\n'
-            "task 只用于找东西、指路、看价格、看障碍。问好、闲聊、天气、新闻、今天发生的事是 chat。\n"
+            '"target":"短目标或空","summary":"一句口语","safety_related":false}\n'
+            "task 只用于找东西、指路、看价格、看障碍。问好、解释、为什么、什么意思、天气、新闻、今天发生的事是 chat。\n"
             "指路是问往哪边走、出入口或收银台在哪一侧，不是过马路。\n"
+            "涉及移动、交通、障碍、药品、火电、受伤等人身安全建议时，safety_related 必须为 true；普通闲聊为 false。\n"
             f"用户说：{spoken[:80]}"
         )
         try:
-            reply = self.gateway.complete_text(prompt, timeout=6)
+            reply = self.gateway.complete_text(prompt, timeout=2)
         except Exception:
             return ""
         return str(reply.text or "").strip()
 
-    def chat_reply(self, text: str, history=None) -> str:
+    def chat_reply(self, text: str, history=None, notes: str = "") -> str:
         spoken = str(text or "").strip()
-        if not spoken or self.mock:
+        if not spoken:
             return "我在听。你要找东西，或者问往哪边走，直接说就行。"
-        if self.gateway is None:
+        live = needs_live_info(spoken, history)
+        note = str(notes or "").strip()
+        snippets: List[str] = []
+        if note:
+            snippets = [note[:80]]
+        elif live and (self.mock or not self._search_ready()):
+            snippets = search_snippets(live_query(spoken, history))
+        if not self.mock and self.gateway is None:
             try:
                 self.load()
             except Exception:
-                return "我在听。你要找东西，或者问往哪边走，直接说就行。"
-        live = needs_live_info(spoken)
+                self.gateway = None
+        if self.mock or self.gateway is None:
+            if snippets:
+                return f"我查过了。{snippets[0]}"
+            if live and not prior_user_lines(history):
+                return "我没查到最新的消息。你要找东西或问路，直接说就行。"
+            return "我在听。你要找东西，或者问往哪边走，直接说就行。"
+        if live and not snippets and not self._search_ready() and not prior_user_lines(history):
+            return "我没查到最新的消息。你要找东西或问路，直接说就行。"
         prior = []
         for item in history or []:
             if not isinstance(item, dict):
@@ -189,18 +213,25 @@ class MiniCPMOAccessibilityRunner:
         prior_block = ""
         if prior:
             prior_block = "刚才的对话，只用来接上一句，不要复述：\n" + "\n".join(prior[-10:]) + "\n"
+        evidence = ""
+        if snippets:
+            evidence = "这次查到的话，只能根据这些说，不要另编：\n" + "\n".join(
+                f"- {line}" for line in snippets
+            ) + "\n"
+        elif live:
+            evidence = "这次没有查到新的结果。不要编天气、新闻或刚发生的事。可以接着上一句说没查到。\n"
         prompt = (
-            "你是视障使用者身边的人，正在跟他聊天。不要像播报，也不要像填表。\n"
+            "你是视障使用者身边的人，正在答疑。不要像播报，也不要像填表。\n"
             f"今天是 {date.today().isoformat()}。\n"
-            "天气和新闻只根据联网结果回答。这24小时自己的记要不在这里，去手机记要里问。\n"
-            "最多两句短话，像接话。用户没说城市时只说一个地方。\n"
-            "顺着上一句答，不要把刚才的话再说一遍，也不要每句用同一个开头。\n"
-            "不要念网址，不要说正在找，不要说米、厘米、毫米或步数，不要说看起来已接近，不要建议过马路。\n"
+            "问原因、什么意思、怎么回事，用两句口语答，一句只讲一个原因，讲完就停。\n"
+            "天气、新闻、现在、今天、最新，只根据查到的话回答。这24小时自己的记要不在这里。\n"
+            "顺着上一句答。用户纠正你时，先承认，再改这一点，不要重新开场。\n"
+            "不要念网址，不要编画面，不要说正在找，不要说米、厘米、毫米或步数，不要建议过马路。\n"
             "查不到就说没查到，不要编。\n"
-            f"{prior_block}用户说：{spoken[:80]}"
+            f"{evidence}{prior_block}用户说：{spoken[:80]}"
         )
         try:
-            reply = self.gateway.complete_chat(prompt, web_search=live, timeout=20)
+            reply = self.gateway.complete_chat(prompt, web_search=live and self._search_ready(), timeout=20)
         except Exception:
             if live:
                 return "我没查到最新的消息。你要找东西或问路，直接说就行。"
@@ -211,6 +242,16 @@ class MiniCPMOAccessibilityRunner:
         if live:
             return "我没查到最新的消息。你要找东西或问路，直接说就行。"
         return "我在听。你要找东西，或者问往哪边走，直接说就行。"
+
+    def _search_ready(self) -> bool:
+        profile_of = getattr(self.gateway, "_text_profile", None)
+        if profile_of is None:
+            return False
+        try:
+            profile = profile_of()
+        except Exception:
+            return False
+        return "mimo" in str(getattr(profile, "model", "") or "").lower()
 
     def reply_from_notes(self, question: str, memories: List[str]) -> str:
         """只根据检索到的记要回答。没有记要就不编。"""
@@ -275,12 +316,17 @@ class MiniCPMOAccessibilityRunner:
                 prompt=prompt,
                 profile_name=model_profile,
                 model_override=model_override,
+                max_tokens=192 if mode == "watch" else 512,
+                image_detail="low" if mode in {"watch", "live"} else "high",
             )
             self.last_profile = remote.profile
             self.last_model = remote.model
             raw_answer = remote.text
             parsed_raw = try_parse_json(raw_answer)
             parsed = normalize_result(parsed_raw) if parsed_raw else None
+            if mode == "watch" and parsed and any(term in str(parsed.get("speech") or "") for term in ("一句不超过", "字段说明", "填写实际观察")):
+                parsed.update(speech="画面不清楚，先停下确认。", action="画面不清楚，先停下确认。",
+                              direction="未确定", confidence="low", risk_level="high", target_visible=False)
             if parsed:
                 parsed = apply_distance_band(parsed, distance_band)
             answer = json.dumps(parsed, ensure_ascii=False) if parsed else raw_answer
@@ -452,11 +498,27 @@ def normalize_result(value: Dict[str, Any]) -> Dict[str, Any]:
         "level": level,
         "slot": slot,
         "place_index": place_index,
+        "target_visible": _as_optional_bool(value.get("target_visible")),
+        "target_match": value.get("target_match") if value.get("target_match") in {"exact", "candidate", "absent"} else "unknown",
+        "candidate_description": str(value.get("candidate_description") or "")[:60],
     }
 
 
 ALLOWED_LEVELS = {"手高这一层", "再高一层", "再矮一层", "最上面", "最下面", "靠近你这一侧", "靠里"}
 ALLOWED_SLOTS = {"最左", "靠左", "中间", "靠右", "最右"}
+
+
+def _as_optional_bool(value: Any):
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool):
+        return value
+    text = str(value).strip().lower()
+    if text in {"true", "1", "yes", "是", "有", "看到"}:
+        return True
+    if text in {"false", "0", "no", "否", "没有", "没看到"}:
+        return False
+    return None
 
 
 def _choice(value: Any, allowed: set) -> str:
@@ -499,7 +561,10 @@ def compose_find_speech(
             "reference_form": reference_form,
         }
     )
-    name = goal or "它"
+    name = str(goal or "").strip()
+    if name and not is_thing_name(name):
+        return f"{prefix}这句不是在找东西。"
+    name = name or "它"
     if not seen:
         if fresh:
             return f"{prefix}帮你找{name}。"
@@ -586,6 +651,8 @@ def _mock_vision_result(question: str, extra_prompt: str = "") -> Dict[str, Any]
         return {
             "intent": "find_product",
             "scene": "货架区域",
+            "target_visible": True,
+            "target_match": "exact",
             "target": goal,
             "direction": "正前方",
             "proximity": "较近",
@@ -650,7 +717,16 @@ def humanize_search_speech(
     )
     if should_help:
         direction = str(result.get("direction") or "未确定")
-        seen = direction != "未确定" or bool(result.get("anchor"))
+        visible = result.get("target_visible", None)
+        if visible is False:
+            seen = False
+            if result.get("target_match") != "candidate" or not result.get("candidate_description"):
+                direction = "未确定"
+                result["direction"] = "未确定"
+        elif visible is True:
+            seen = direction in {"左侧", "左前方", "正前方", "右前方", "右侧"}
+        else:
+            seen = direction != "未确定" or bool(result.get("anchor"))
         speech = compose_find_speech(
             goal,
             direction=direction,
@@ -697,6 +773,17 @@ def _speakable_chat(text: str) -> str:
     sentences = [part for part in re.split(r"(?<=[。！？])", cleaned) if part.strip()]
     cleaned = "".join(sentences[:2]) if sentences else cleaned
     return cleaned[:72]
+
+
+def sanitize_chat(text: str) -> str:
+    """闲聊可以留着气温的「度」，只去掉米和步。"""
+    cleaned = re.sub(
+        r"(?:约|大约|距离|还有|向前|向左|向右)?\s*[零一二两三四五六七八九十百\d.]+\s*(?:米|厘米|毫米|cm|步)",
+        "",
+        str(text or ""),
+        flags=re.IGNORECASE,
+    )
+    return cleaned.strip() or "我在听。你要找东西，或者问往哪边走，直接说就行。"
 
 
 def sanitize_guidance(text: str) -> str:

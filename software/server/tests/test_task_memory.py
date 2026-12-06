@@ -7,6 +7,7 @@ from services.task_memory import (
     TaskMemoryStore,
     apply_revision,
     detect_intent,
+    looks_like_product_request,
     revise_main_task,
 )
 
@@ -66,6 +67,30 @@ class TaskReviseTests(unittest.TestCase):
         self.assertEqual(revision.intent, "find_product")
         self.assertIn("可乐", revision.question)
         self.assertIn("从你左手边数第2个", revision.question)
+
+    def test_repeat_find_replaces_the_goal(self):
+        previous = TaskMemory(
+            session_id="s1",
+            intent="find_product",
+            target="一瓶",
+            main_task="帮我找一瓶",
+            question="请帮我找：一瓶。",
+        )
+        revision = revise_main_task(previous, "帮我找一下我的矿泉水")
+        self.assertNotIn("补充", revision.main_task)
+        self.assertIn("矿泉水", revision.main_task)
+
+    def test_unrelated_short_phrase_is_not_a_product(self):
+        self.assertFalse(looks_like_product_request("没有问他"))
+        previous = TaskMemory(
+            session_id="s1",
+            intent="find_product",
+            target="矿泉水",
+            main_task="帮我找矿泉水",
+            question="请帮我找：矿泉水。",
+        )
+        revision = revise_main_task(previous, "没有问他")
+        self.assertEqual(revision.main_task, "帮我找矿泉水")
 
     def test_find_question_asks_model_to_search(self):
         revision = revise_main_task(None, "帮我找雪碧")

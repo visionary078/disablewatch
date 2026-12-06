@@ -56,6 +56,7 @@ class TaskMemory:
     utterances: List[str] = field(default_factory=list)
     updated_at: float = 0.0
     done: bool = False
+    search_status: str = "searching"
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -67,6 +68,7 @@ class TaskMemory:
             "utterances": list(self.utterances),
             "updated_at": self.updated_at,
             "done": self.done,
+            "search_status": self.search_status,
         }
 
 
@@ -164,6 +166,7 @@ class TaskMemoryStore:
             utterances=list(data.get("utterances") or []),
             updated_at=float(data.get("updated_at") or 0),
             done=bool(data.get("done")),
+            search_status=str(data.get("search_status") or "searching"),
         )
 
 
@@ -187,7 +190,9 @@ def _product_target(text: str) -> str:
 def speech_goal(target: str = "", main_task: str = "", intent: str = "") -> str:
     raw = str(target or "").strip()
     if raw and "未确定" not in raw:
-        return raw[:12]
+        if intent in {"guide_way", "find_entrance", "find_cashier", "avoid_obstacle"} or is_thing_name(raw):
+            return raw[:12]
+        raw = ""
     if intent == "find_entrance":
         return "入口"
     if intent == "find_cashier":
@@ -196,7 +201,26 @@ def speech_goal(target: str = "", main_task: str = "", intent: str = "") -> str:
         return "往哪边走"
     cleaned = GOAL_STRIP_RE.sub("", str(main_task or ""))
     cleaned = re.sub(r"[：:，,。；;]+", "", cleaned).strip()
-    return cleaned[:12]
+    if intent in {"guide_way", "find_entrance", "find_cashier", "avoid_obstacle"}:
+        return cleaned[:12]
+    if is_thing_name(cleaned):
+        return cleaned[:12]
+    return ""
+
+
+NOT_A_THING_RE = re.compile(
+    r"没有|问他|问她|为什么|什么意思|怎么回事|是什么|怎么办|吗$|呢$|不是|不要|别找|谁|在你"
+)
+
+
+def is_thing_name(text: str) -> bool:
+    """只有短的东西名字能说进位置句。一句问话或否定不能当成要找的东西。"""
+    name = re.sub(r"[。！？!?，,、\s]", "", str(text or "").strip())
+    if not name or len(name) > 12:
+        return False
+    if NOT_A_THING_RE.search(name):
+        return False
+    return True
 
 
 def looks_like_product_request(text: str) -> bool:
@@ -207,7 +231,14 @@ def looks_like_product_request(text: str) -> bool:
         return False
     if re.search(r"安全|障碍|方向|怎么走|能不能走|重新|停止", value):
         return False
+    if not is_thing_name(_product_target(value) or value):
+        return False
     return True
+
+
+def _single_goal(text: str) -> str:
+    head = str(text or "").split("；补充")[0].strip()
+    return head[:40]
 
 
 def build_question(intent: str, spoken_text: str, previous_question: str = "", target: str = "") -> str:
@@ -255,14 +286,24 @@ def revise_main_task(
     target_override: str = "",
 ) -> TaskRevision:
     text = str(spoken_text or "").replace("\n", " ").strip()
+    from services.search_dialogue import search_control
+    control = search_control(text, previous)
+    if control:
+        return TaskRevision(
+            decision="refine", intent=previous.intent, target=previous.target,
+            main_task=previous.main_task,
+            question=build_question(previous.intent, previous.main_task, target=previous.target)
+                + f" 用户补充：{text}。保留原目标，重新核对当前画面。",
+            spoken_text=text, reason="保留原目标，处理寻找追问",
+        )
     detected = str(intent_override or "").strip() or detect_intent(text)
     if not text:
-        if previous and previous.main_task:
+        if previous and previous.main_task and not previous.done:
             return TaskRevision(
                 decision="keep",
                 intent=previous.intent,
                 target=previous.target,
-                main_task=previous.main_task,
+                main_task=_single_goal(previous.main_task),
                 question=previous.question,
                 spoken_text="",
                 reason="没有新的语音，沿用上次主任务",
@@ -321,9 +362,15 @@ def revise_main_task(
     if refine_like or same_intent:
         intent = detected or prev_intent
         merged_target = target or previous.target
-        main_task = previous.main_task
-        if target and target not in main_task:
-            main_task = f"{previous.main_task}；补充：{text}"
+        main_task = _single_goal(previous.main_task)
+        fresh_find = (
+            detected == "find_product"
+            and re.search(r"找|买|拿", text)
+            and not REFINE_RE.search(text)
+        )
+        if fresh_find:
+            main_task = text[:24]
+            merged_target = target or _product_target(text)
         question = (
             f"{previous.question} 用户补充：{text}"
             if previous.question
@@ -343,7 +390,7 @@ def revise_main_task(
         decision="keep",
         intent=prev_intent,
         target=previous.target,
-        main_task=previous.main_task,
+        main_task=_single_goal(previous.main_task),
         question=f"{previous.question} 用户说：{text}"[:240],
         spoken_text=text,
         reason="新语音未改变原主任务，继续回答该目的",

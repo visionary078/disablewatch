@@ -16,6 +16,8 @@ DEFAULT_BASE_URL = "https://memos.memtensor.cn/api/openmem/v1"
 FILLER_RE = re.compile(r"^(?:嗯+|啊+|哦+|呃+|喂|在吗|看到了吗)$")
 FOLLOWUP_RE = re.compile(r"^(?:看到了吗|到了吗|还在吗|这个是不是|有没有)$")
 NEGATION_RE = re.compile(r"不是这个|不要了|不要这个|不找了|别找|别要")
+CANCEL_RE = re.compile(r"不找了|别找|不要了|不要这个|取消|算了|不用找|结束寻找|停止寻找")
+CANCEL_KEEP_RE = re.compile(r"左边|右边|再往|换成|改成|无糖")
 HABIT_RE = re.compile(r"根据你的习惯|根据您的习惯|根据您上周|根据上次的记忆|根据你上次")
 PREFERENCE_RE = re.compile(r"我喜欢|我习惯|以后叫|别名")
 REMEMBER_RE = re.compile(r"记住|帮我记|别忘了|记一下|记下来")
@@ -35,6 +37,14 @@ def is_followup(text: str) -> bool:
 
 def is_negation(text: str) -> bool:
     return bool(NEGATION_RE.search(str(text or "")))
+
+
+def is_cancel(text: str) -> bool:
+    """整句是停下这次寻找。带了新方向的纠正仍然算补充，不算取消。"""
+    spoken = str(text or "").strip()
+    if not spoken or CANCEL_KEEP_RE.search(spoken):
+        return False
+    return bool(CANCEL_RE.search(spoken))
 
 
 def is_recall(text: str) -> bool:

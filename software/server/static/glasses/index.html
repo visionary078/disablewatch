@@ -5,47 +5,85 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#070b14" />
     <title>看见下一步 · 手机</title>
-    <link rel="stylesheet" href="./style.css" />
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./style.css?v=30" />
   </head>
-  <body class="phone-site">
+  <body class="phone-site mode-idle">
     <main class="site">
       <p class="site-brand">看见下一步</p>
       <div class="phone">
-        <div class="phone-screen">
+        <div id="phone-screen" class="phone-screen">
           <header id="header" class="status-bar">
             <span class="island" aria-hidden="true"></span>
-            <p id="status" class="status">正在打开摄像头</p>
-            <button id="open-settings" class="gear" type="button" aria-label="连接设置">设置</button>
+            <p id="status" class="status">已关闭识别</p>
+            <span id="mode-badge" class="mode-badge">待机</span>
           </header>
           <div class="camera-wrap">
             <video id="preview" class="preview" playsinline autoplay muted></video>
-            <button id="open-camera" class="camera-placeholder" type="button">打开摄像头</button>
+            <div class="gesture-surface" aria-hidden="true"></div>
+            <button id="open-camera" class="camera-placeholder" type="button">上滑开始视觉识别</button>
           </div>
           <section class="panel">
-            <p id="speech" class="speech" role="status" aria-live="assertive">点一下，说要找什么。</p>
+            <p id="speech" class="speech" role="status" aria-live="assertive">上滑开始视觉识别。</p>
             <p id="heard" class="heard"></p>
             <p id="memory-now" class="memory-now">正在找：还没有</p>
+            <button id="cancel-task" class="cancel-task" type="button" hidden>不找了</button>
             <p id="meta" class="meta-line"></p>
-            <p id="mic-line" class="mic-line">正在连接麦克风</p>
-            <button id="reconnect-mic" class="mic-retry" type="button">重连麦克风</button>
+            <p id="mic-line" class="mic-line">语音待命（上滑开启后可用）</p>
+            <button id="reconnect-mic" class="mic-retry" type="button" hidden>重连麦克风</button>
+            <p class="gesture-hint">上滑：开启 / 精确确认 · 下滑：关闭 · 左滑：说话 · 右滑：不找了</p>
             <button id="talk-btn" class="voice-btn" type="button">点一下说话</button>
-            <p class="safety">手杖照常用。过马路别靠我。</p>
           </section>
-          <div class="home-bar" aria-hidden="true"></div>
-          <div id="settings" class="settings hidden" role="dialog" aria-labelledby="settings-title">
+          <div class="help-controls">
+          <button id="resume-help" class="ghost" type="button" hidden>继续识别</button>
+          <button id="contact-help" class="ghost" type="button">联系亲友</button>
+          <button id="open-contact-settings" class="ghost" type="button">亲友设置</button>
+          </div>
+          <div id="help-dialog" class="settings hidden" role="dialog" aria-modal="true" aria-labelledby="help-title">
+            <div class="gate-card">
+              <h2 id="help-title">联系亲友</h2>
+              <p id="help-message" role="status"></p>
+              <a id="confirm-help" class="voice-btn" role="button" href="#">确认，打开拨号界面</a>
+              <button id="help-voice" type="button">说“确认拨打”或“取消求助”</button>
+              <button id="cancel-help" class="ghost" type="button">取消</button>
+            </div>
+          </div>
+
+          <div id="contact-settings" class="settings hidden" role="dialog" aria-modal="true" aria-labelledby="contact-title">
+            <div class="gate-card">
+              <h2 id="contact-title">亲友设置</h2>
+              <p>只保存在这台手机。联系前需要你确认。</p>
+              <label for="contact-name">称呼</label><input id="contact-name" maxlength="20" autocomplete="off" />
+              <label for="contact-phone">电话</label><input id="contact-phone" type="tel" autocomplete="off" />
+              <p id="contact-error" role="alert"></p>
+              <button id="save-contact" type="button">保存亲友</button>
+              <button id="clear-contact" class="ghost" type="button">删除亲友</button>
+              <button id="close-contact" class="ghost" type="button">关闭</button>
+            </div>
+          </div>
+          <button id="open-settings" class="ghost" type="button">连接设置</button>
+          <div id="settings" class="settings hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
             <div class="gate-card">
               <h2 id="settings-title">连接设置</h2>
-              <label for="api-input">服务器地址</label>
-              <input id="api-input" type="url" autocomplete="off" />
-              <label for="token-input">使用密码</label>
+              <label for="token-input">使用密码（服务器未配置时可留空）</label>
               <input id="token-input" type="password" autocomplete="off" />
+              <button id="replay-guide" class="ghost" type="button">语音操作指南</button>
               <button id="save-settings" type="button">保存</button>
               <button id="close-settings" class="ghost" type="button">关闭</button>
             </div>
           </div>
+          <div class="home-bar" aria-hidden="true"></div>
         </div>
       </div>
     </main>
-    <script src="./app.js?v=13"></script>
+    <script src="./assist.js?v=28" defer></script>
+    <script src="./shared/voice-guide.js" defer></script>
+    <script src="./app.js?v=32" defer></script>
+    <dialog id="voice-guide" aria-labelledby="voice-guide-title">
+      <h2 id="voice-guide-title">语音操作指南</h2>
+      <p id="guide-words"></p>
+      <button id="read-guide" type="button">朗读指南</button>
+      <form method="dialog"><button type="submit" autofocus>关闭指南</button></form>
+    </dialog>
   </body>
 </html>

@@ -53,6 +53,9 @@ class RunnerSafetyTests(unittest.TestCase):
             "slot",
             "place_index",
             "main_task",
+            "target_visible",
+            "target_match",
+            "candidate_description",
         }
         self.assertEqual(set(value), expected)
 
@@ -91,6 +94,28 @@ class RunnerSafetyTests(unittest.TestCase):
         self.assertNotIn("目标在", value["speech"])
         self.assertNotIn("第", value["speech"])
         self.assertNotIn("看起来已接近", value["speech"])
+
+    def test_missing_target_is_not_called_found(self):
+        from minicpmo_runner import humanize_search_speech
+
+        value = humanize_search_speech(
+            {
+                "intent": "find_product",
+                "target": "水瓶",
+                "direction": "正前方",
+                "anchor": "桌子",
+                "reference_form": "地标",
+                "target_visible": False,
+                "confidence": "high",
+                "speech": "水瓶在你正前方的桌子。",
+            },
+            intent="find_product",
+            target="水瓶",
+            main_task="帮我找水瓶",
+        )
+        self.assertIn("还没看到水瓶", value["speech"])
+        self.assertNotIn("水瓶在你", value["speech"])
+        self.assertEqual(value["direction"], "未确定")
 
     def test_steer_stops_for_a_hazard_and_names_the_side(self):
         from minicpmo_runner import humanize_search_speech

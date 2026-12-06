@@ -15,8 +15,10 @@ PLACE_ANCHORS = {"货架", "柜子", "桌子", "台面", "平面"}
 
 
 def object_found(parsed: dict, intent: str) -> bool:
-    """找东西的任务已经指出具体位置时，这条任务可以结束。"""
+    """已定位目标；任务完成仍由用户确认。"""
     if str(intent or "") not in LOCATE_INTENTS or not isinstance(parsed, dict):
+        return False
+    if parsed.get("target_visible") is not True or parsed.get("target_match") != "exact":
         return False
     direction = str(parsed.get("direction") or "")
     if direction not in KNOWN_DIRECTIONS:

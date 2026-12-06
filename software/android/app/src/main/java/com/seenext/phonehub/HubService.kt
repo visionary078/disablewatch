@@ -16,14 +16,16 @@ class HubService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val apiKey = intent?.getStringExtra(EXTRA_API_KEY).orEmpty().ifEmpty { BuildConfig.XIAOMI_API_KEY }
-        val cloud = intent?.getStringExtra(EXTRA_GATEWAY).orEmpty()
-        val token = intent?.getStringExtra(EXTRA_TOKEN).orEmpty()
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val apiKey = prefs.getString(EXTRA_API_KEY, "").orEmpty().ifEmpty { BuildConfig.XIAOMI_API_KEY }
+        val cloud = prefs.getString(EXTRA_GATEWAY, "").orEmpty()
+        val token = prefs.getString(EXTRA_TOKEN, "").orEmpty()
         val signature = "$apiKey|$cloud|$token"
         try {
             startInForeground("正在等眼镜把画面送来")
             if (hub == null || openedGateway != signature) {
                 hub?.stop()
+                hub = null
                 hub = HubServer(assets, apiKey, ::startInForeground, cloud, token).also { it.start() }
                 openedGateway = signature
             }
@@ -59,6 +61,7 @@ class HubService : Service() {
     }
 
     companion object {
+        const val PREFS = "phone-hub"
         const val EXTRA_GATEWAY = "gateway"
         const val EXTRA_TOKEN = "token"
         const val EXTRA_API_KEY = "xiaomi_key"

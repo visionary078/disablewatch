@@ -33,5 +33,5 @@ jobs:
           node-version: "22"
       - name: Test phone speaker
         run: node --test ../android/tests/speaker.test.cjs
-      - name: Test bench page behavior
-        run: node --test tests/js/bench.test.cjs
+      - name: Test glasses and bench pages
+        run: node --test tests/js/*.test.cjs

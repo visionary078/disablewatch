@@ -6,3 +6,6 @@ python-multipart>=0.0.9
 edge-tts>=6.1.0
 
 # 独立 API 版不需要 torch、torch_npu、transformers、CUDA/NPU 或本地模型权重。
+# Official MCP Streamable HTTP server and its HTTP bridge.
+mcp>=1.30,<2
+httpx>=0.28,<1

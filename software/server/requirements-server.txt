@@ -5,3 +5,7 @@ python-multipart>=0.0.9
 edge-tts>=6.1.0
 # 可选。只有配置了 MEMOS_API_KEY 才会导入；没装这个包时识别照常启动。
 MemoryOS>=2.0
+
+# Official MCP Streamable HTTP server and its HTTP bridge.
+mcp>=1.30,<2
+httpx>=0.28,<1

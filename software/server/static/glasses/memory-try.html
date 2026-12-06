@@ -90,6 +90,19 @@
       const frame = document.getElementById("frame");
       const saved = document.getElementById("saved");
 
+      function memoryKey() {
+        let key = localStorage.getItem("glassesMemoryKey") || "";
+        if (key.length >= 16 && key.length <= 128) return key;
+        const bytes = new Uint8Array(24);
+        if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(bytes);
+        else {
+          for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+        }
+        key = Array.from(bytes, (item) => item.toString(16).padStart(2, "0")).join("");
+        localStorage.setItem("glassesMemoryKey", key);
+        return key;
+      }
+
       function id(key, prefix) {
         let value = localStorage.getItem(key);
         if (!value) {
@@ -158,7 +171,10 @@
           body.append("user_id", id("memoryTryUser", "u"));
           body.append("mode", "precise");
           body.append("client", "memory-try");
-          const res = await fetch("/infer", { method: "POST", body });
+          const headers = { "X-Memory-Key": memoryKey() };
+          const token = localStorage.getItem("glassesToken") || "";
+          if (token) headers["X-App-Token"] = token;
+          const res = await fetch("/infer", { method: "POST", body, headers });
           const payload = await res.json().catch(() => ({}));
           if (!res.ok) throw new Error(payload.detail || "识别失败");
           const result = payload.result || {};

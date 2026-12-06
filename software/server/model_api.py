@@ -52,6 +52,7 @@ class ModelProfile:
     timeout: int = 120
     max_tokens: int = 512
     temperature: float = 0.1
+    image_detail: str = "high"
     headers: Dict[str, str] = field(default_factory=dict)
     extra_body: Dict[str, Any] = field(default_factory=dict)
 
@@ -71,6 +72,7 @@ class ModelProfile:
             timeout=int(_env_override(value, "timeout", 120)),
             max_tokens=int(_env_override(value, "max_tokens", 512)),
             temperature=float(_env_override(value, "temperature", 0.1)),
+            image_detail=str(value.get("image_detail") or "high"),
             headers={str(k): str(v) for k, v in dict(value.get("headers") or {}).items()},
             extra_body=dict(value.get("extra_body") or {}),
         )
@@ -146,7 +148,10 @@ class OpenAICompatibleVisionClient:
                     "content": [
                         {
                             "type": "image_url",
-                            "image_url": {"url": f"data:{mime_type};base64,{image_data}"},
+                            "image_url": {
+                                "url": f"data:{mime_type};base64,{image_data}",
+                                "detail": profile.image_detail,
+                            },
                         },
                         {"type": "text", "text": prompt},
                     ],
@@ -155,6 +160,9 @@ class OpenAICompatibleVisionClient:
             "temperature": profile.temperature,
         }
         extra_body = dict(profile.extra_body)
+        # SiliconFlow Instruct VLMs reject this parameter rather than ignoring it.
+        if "Qwen3-VL-" in selected_model and selected_model.endswith("-Instruct"):
+            extra_body.pop("enable_thinking", None)
         if "max_completion_tokens" not in extra_body and "max_tokens" not in extra_body:
             extra_body["max_completion_tokens"] = profile.max_tokens
         payload.update(extra_body)
@@ -186,8 +194,15 @@ class OpenAICompatibleVisionClient:
             "model": profile.model,
             "messages": [{"role": "user", "content": prompt}],
             "temperature": 0.4 if tools else 0,
-            "max_completion_tokens": profile.max_tokens,
         }
+        if "max_tokens" in profile.extra_body:
+            payload["max_tokens"] = profile.max_tokens
+        else:
+            payload["max_completion_tokens"] = profile.max_tokens
+        if profile.extra_body.get("enable_thinking") is False and not (
+            "Qwen3-VL-" in profile.model and profile.model.endswith("-Instruct")
+        ):
+            payload["enable_thinking"] = False
         if tools:
             payload["tools"] = tools
             payload["tool_choice"] = "auto"
@@ -229,9 +244,9 @@ class OpenAICompatibleVisionClient:
         headers = {"Content-Type": "application/json", "Accept": "application/json"}
         headers.update(profile.headers)
         if profile.api_key:
-            # MiMo accepts either api-key or Authorization: Bearer.
             headers.setdefault("Authorization", f"Bearer {profile.api_key}")
-            headers.setdefault("api-key", profile.api_key)
+            if "xiaomimimo.com" in profile.base_url:
+                headers.setdefault("api-key", profile.api_key)
 
         request = urllib.request.Request(
             profile.endpoint,
@@ -270,9 +285,12 @@ class ModelGateway:
         self.client = OpenAICompatibleVisionClient()
 
     def complete_text(self, prompt: str, profile_name: str = "", timeout: int = 2) -> RemoteModelResponse:
-        selected = profile_name.strip() or self.default_profile
-        profile = replace(self.profiles[selected], timeout=max(1, int(timeout)), max_tokens=40)
-        return self.client.complete_text(profile, prompt)
+        if profile_name.strip():
+            profile = self.profiles[profile_name.strip()]
+        else:
+            profile = self._text_profile()
+        adjusted = replace(profile, timeout=max(1, int(timeout)), max_tokens=120)
+        return self.client.complete_text(adjusted, prompt)
 
     def complete_chat(self, prompt: str, *, web_search: bool = False, timeout: int = 20) -> RemoteModelResponse:
         """文字聊天。不传图片。天气和新闻强制走联网搜索。"""
@@ -292,6 +310,8 @@ class ModelGateway:
         prompt: str,
         profile_name: str = "",
         model_override: str = "",
+        max_tokens: int = 0,
+        image_detail: str = "",
     ) -> RemoteModelResponse:
         selected = profile_name.strip() or self.default_profile
         profile = self.profiles.get(selected)
@@ -299,6 +319,17 @@ class ModelGateway:
             raise ModelConfigurationError(
                 f"未知模型配置 {selected!r}；可选项：{', '.join(self.profiles)}"
             )
+        if max_tokens > 0:
+            budget = min(profile.max_tokens, max_tokens)
+            extra = dict(profile.extra_body)
+            for key in ("max_tokens", "max_completion_tokens"):
+                if key in extra:
+                    extra[key] = budget
+            profile = replace(profile, max_tokens=budget, extra_body=extra,
+                              timeout=min(profile.timeout, 4 if max_tokens <= 192 else 8),
+                              image_detail="low" if max_tokens <= 192 else "high")
+        if image_detail in {"low", "high"}:
+            profile = replace(profile, image_detail=image_detail)
         return self.client.complete(profile, image_path, prompt, model_override=model_override)
 
     def public_profiles(self) -> Dict[str, Dict[str, Any]]:

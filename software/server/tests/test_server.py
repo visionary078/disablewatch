@@ -33,6 +33,19 @@ class ServerMiniProgramTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 401)
 
+    def test_infer_allows_access_when_server_has_no_token(self):
+        runner = MiniCPMOAccessibilityRunner(mock=True)
+        runner.load()
+        client = TestClient(create_app(runner, app_token=""))
+        response = client.post(
+            "/infer",
+            files={"image": ("scene.jpg", b"fake-jpeg", "image/jpeg")},
+            data={"question": "入口在哪个方向？"},
+        )
+        self.assertEqual(response.status_code, 200)
+        leaked = client.get("/local-app-token")
+        self.assertEqual(leaked.status_code, 404)
+
     def test_infer_mock_accepts_live_mode_and_distance_band(self):
         response = self.client.post(
             "/infer",
@@ -66,14 +79,14 @@ class ServerMiniProgramTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         body = response.json()
         self.assertEqual(body["task"]["intent"], "find_product")
-        self.assertEqual(body["task"]["main_task"], "")
+        self.assertEqual(body["task"]["main_task"], "帮我找可乐")
         self.assertIn("可乐在你正前方", body["result"]["speech"])
         self.assertIn("货架", body["result"]["speech"])
         self.assertEqual(body["result"]["target"], "可乐")
-        self.assertTrue(body["task"]["found"])
-        self.assertEqual(body["task"]["decision"], "done")
+        self.assertTrue(body["task"]["located"])
+        self.assertEqual(body["task"]["decision"], "located")
         self.assertTrue(body["sensors"]["camera"])
-        self.assertFalse(body["sensors"]["tof"])
+        self.assertTrue(body["sensors"]["tof"])
 
         live = self.client.post(
             "/infer",
@@ -87,8 +100,8 @@ class ServerMiniProgramTests(unittest.TestCase):
         )
         self.assertEqual(live.status_code, 200)
         live_body = live.json()
-        self.assertFalse(live_body["task"]["found"])
-        self.assertEqual(live_body["understanding"]["kind"], "watch")
+        self.assertTrue(live_body["task"]["located"])
+        self.assertEqual(live_body["understanding"]["kind"], "task")
         self.assertEqual(live_body["understanding"]["agent"], "vision")
         self.assertTrue(live_body["sensors"]["camera"])
         self.assertNotIn("正在帮你找可乐", live_body["result"]["speech"] or "")
@@ -104,6 +117,22 @@ class ServerMiniProgramTests(unittest.TestCase):
             headers={"X-App-Token": "secret"},
         )
         self.assertEqual(response.status_code, 413)
+
+    def test_public_glasses_resources_do_not_disclose_token(self):
+        for resource in ("/glasses/boot.js", "/glasses/", "/glasses/app.js"):
+            response = self.client.get(resource)
+            self.assertNotIn('window.__GLASSES_LOCAL_TOKEN="secret"', response.text)
+            if resource.endswith("boot.js"):
+                self.assertEqual(response.status_code, 404)
+
+    def test_nonascii_token_is_rejected_without_server_error(self):
+        response = self.client.get("/models", headers=[(b"X-App-Token", b"\xff")])
+        self.assertEqual(response.status_code, 401)
+
+    def test_invalid_utf8_json_is_a_client_error(self):
+        response = self.client.post("/journal/remember", content=b'{"text":"\xff"}',
+                                    headers={"X-App-Token": "secret"})
+        self.assertEqual(response.status_code, 400)
 
     def test_glasses_page_is_served(self):
         page = self.client.get("/glasses/")

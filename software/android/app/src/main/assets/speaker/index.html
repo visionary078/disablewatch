@@ -1,19 +1,63 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
   <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#070b14" />
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#170e26">
     <title>看见下一步</title>
-    <link rel="stylesheet" href="/speaker.css" />
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="/speaker.css">
+    <script src="/voice-guide.js" defer></script>
+    <script src="/speaker.js" defer></script>
   </head>
   <body>
-    <main>
-      <p id="speech" class="speech" role="status" aria-live="assertive">按住说话。停一下就送出这一句。</p>
-      <p id="finding" class="finding">正在找：还没有</p>
-      <button id="talk-btn" type="button">按住说话</button>
-      <p class="safety">手杖照常用。过马路别靠我。</p>
+    <main id="viewfinder" class="viewfinder" tabindex="0" aria-label="取景手势区" aria-describedby="gesture-hint">
+      <h1 class="sr-only">看见下一步</h1>
+      <div class="camera" aria-hidden="true">
+        <img id="preview" alt="" hidden>
+      </div>
+      <header class="toolbar">
+        <p id="mode-label" class="badge" role="status" aria-atomic="true">识别已关闭</p>
+        <button id="open-settings" class="settings-button" type="button" aria-haspopup="dialog" aria-controls="settings">
+          设置
+        </button>
+      </header>
+      <div class="information">
+        <section class="commands" aria-labelledby="commands-title">
+          <h2 id="commands-title">指令</h2>
+          <p id="empty-history">语音生成的指令会显示在这里。</p>
+          <ol id="history" aria-label="最近三条指令"></ol>
+          <p id="new-command" class="sr-only" role="status" aria-atomic="true"></p>
+        </section>
+        <p id="speech" class="speech" role="status" aria-atomic="true"></p>
+        <p id="heard-text" class="hint" hidden></p>
+        <p id="camera-state" class="speech" role="status">等待眼镜画面</p>
+        <p id="gesture-hint" class="hint">上滑开启视觉识别</p>
+      </div>
+      <noscript><p>请开启浏览器的 JavaScript。</p></noscript>
     </main>
-    <script src="/speaker.js"></script>
+    <dialog id="settings" aria-labelledby="settings-title">
+      <h2 id="settings-title">设置</h2>
+      <p>上滑开启识别，识别中再上滑精确确认。左滑按住说话，松手提交。下滑关闭识别。键盘可用上、下方向键和空格。</p>
+      <div class="fallback-actions">
+        <button id="vision-btn" class="action" type="button">开启视觉识别</button>
+        <button id="precise-btn" class="action" type="button" disabled>精确确认</button>
+        <button id="talk-btn" class="action" type="button" aria-pressed="false" aria-describedby="talk-help" disabled>开始说话</button>
+        <p id="talk-help">点一次开始，再点一次提交。</p>
+        <p id="settings-status" class="dialog-status" role="status" aria-atomic="true"></p>
+      </div>
+      <button id="replay-guide" class="action" type="button">语音操作指南</button>
+      <label class="setting"><input id="announce" type="checkbox" checked> 自动播报</label>
+      <button id="connection-btn" class="action" type="button" hidden>连接设置</button>
+      <p>使用读屏时，可关闭自动播报。画面由眼镜摄像头提供，云端地址和业务口令在 Android 应用中填写。</p>
+      <p>本功能只提供环境信息辅助。手杖照常使用。过马路请使用可靠的辅助方式。</p>
+      <form method="dialog"><button class="action close" type="submit">关闭</button></form>
+    </dialog>
+    <dialog id="voice-guide" aria-labelledby="voice-guide-title">
+      <h2 id="voice-guide-title">语音操作指南</h2>
+      <p id="guide-words"></p>
+      <button id="read-guide" type="button">朗读指南</button>
+      <form method="dialog"><button type="submit" autofocus>关闭指南</button></form>
+    </dialog>
   </body>
 </html>
