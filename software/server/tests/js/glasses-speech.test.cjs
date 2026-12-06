@@ -38,13 +38,32 @@ function harness({touchDevice = false} = {}) {
   const nodes = new Map();
   const storage = new Map();
   const canvases = [];
+  let activeElement = null;
   let stops = 0, microphoneRequests = 0, intervals = 0;
   const node = id => {
-    if (!nodes.has(id)) nodes.set(id, {value: '', dataset: {}, textContent: '', clientWidth: 340,
-      listeners: new Map(), addEventListener(name, callback) {
-        const rows = this.listeners.get(name) || []; rows.push(callback); this.listeners.set(name, rows);
-      }, classList: {add() {}, remove() {}},
-      replaceChildren() {}, appendChild() {}, removeAttribute() {}, focus() {}});
+    if (!nodes.has(id)) {
+      const classes = new Set(['help-dialog','contact-settings','settings'].includes(id) ? ['hidden'] : []);
+      const inputs = ['contact-name','contact-phone','token-input'];
+      const buttons = ['open-camera','talk-btn','contact-help','open-contact-settings','save-contact','clear-contact',
+        'close-contact','help-voice','cancel-help','resume-help','precise-btn','stop-btn'];
+      const tagName = inputs.includes(id) ? 'INPUT' : buttons.includes(id) ? 'BUTTON' : id === 'confirm-help' ? 'A' : 'DIV';
+      const element = {id, tagName, value: '', dataset: {}, textContent: '', clientWidth: 340, hidden: false, disabled: false,
+        listeners: new Map(), addEventListener(name, callback) {
+          const rows = this.listeners.get(name) || []; rows.push(callback); this.listeners.set(name, rows);
+        }, classList: {add(name) {classes.add(name);}, remove(name) {classes.delete(name);}, contains(name) {return classes.has(name);}},
+        closest(selector) {
+          if (selector === '.hidden') return classes.has('hidden') ? this : null;
+          if (selector.includes('[role="dialog"]') && this.role === 'dialog') return this;
+          if (selector.includes('button') && this.tagName === 'BUTTON') return this;
+          if (selector.includes('a') && this.tagName === 'A') return this;
+          if (selector.includes('input') && this.tagName === 'INPUT') return this;
+          return null;
+        },
+        querySelectorAll() {return this.focusables || [];},
+        contains(target) {return target === this || (this.focusables || []).includes(target);},
+        replaceChildren() {}, appendChild() {}, removeAttribute() {}, focus() {activeElement = this;}};
+      nodes.set(id, element);
+    }
     return nodes.get(id);
   };
   class Recognition {
@@ -55,6 +74,8 @@ function harness({touchDevice = false} = {}) {
     FormData: class {append() {}},
     fetch: async () => ({ok: false, json: async () => ({})}),
     document: {getElementById: node, addEventListener() {}, body: node('body'),
+      get activeElement() {return activeElement || node('body');},
+      get documentElement() {return node('documentElement');},
       createElement: tag => {const canvas = {getContext: () => ({drawImage() {}}), toBlob: fn => fn({})};
         if (tag === 'canvas') canvases.push(canvas); return canvas;}},
     window: {...(touchDevice ? {ontouchstart:null} : {}), addEventListener() {}, SpeechRecognition: Recognition},
@@ -67,11 +88,11 @@ function harness({touchDevice = false} = {}) {
   let source = fs.readFileSync(path.join(__dirname, '../../static/glasses/app.js'), 'utf8');
   // Disable only automatic page startup; exercise the original closure functions.
   source = source.replace(/  readStoredNotes\(\);\r?\n  setMode\("idle"\);[\s\S]*?if \(assignedTask\(\)\) \{[\s\S]*?\r?\n  \}/, '');
-  source = source.replace(/\}\)\(\);\s*$/, 'globalThis.api = {help, requestHelp, closeHelp, confirmHelp, handleHelpCommand, state, startBrowserSpeech, endTalk, finishTalk, transcribeRecording, reportSpeechFailure, cancelTask, captureAndInfer, grabFrame, speak, startLiveTimer, stopLiveTimer, handlePayload, enterVisionMode, exitToIdle, runPreciseConfirm, handleGestureSwipe, beginTalk, setMode};})();');
+  source = source.replace(/\}\)\(\);\s*$/, 'globalThis.api = {help, requestHelp, closeHelp, closeContactSettings, confirmHelp, handleHelpCommand, state, startBrowserSpeech, endTalk, finishTalk, transcribeRecording, reportSpeechFailure, cancelTask, captureAndInfer, grabFrame, speak, startLiveTimer, stopLiveTimer, handlePayload, enterVisionMode, exitToIdle, runPreciseConfirm, handleGestureSwipe, beginTalk, setMode, onKeyDown, showContactSettings};})();');
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../../static/glasses/assist.js"), "utf8"), context);
   context.AbortController = AbortController;
   vm.runInNewContext(source, context);
-  return {...context.api, timers, canvases, node, setFetch: fn => {context.fetch = fn;}, stops: () => stops,
+  return {...context.api, timers, canvases, node, activeElement: () => context.document.activeElement, setFetch: fn => {context.fetch = fn;}, stops: () => stops,
     microphoneRequests: () => microphoneRequests, intervals: () => intervals,
     setGetUserMedia: fn => {context.navigator.mediaDevices.getUserMedia = fn;},
     setAudioContext: ctor => {context.AudioContext = ctor;},
@@ -87,6 +108,73 @@ function harness({touchDevice = false} = {}) {
       context.window.speechSynthesis = {cancel() {}, getVoices:()=>[{lang:'zh-CN'}],speak:fn};
     }};
 }
+
+test('glasses controls include an accessible heading and explicit actions while keeping pinch zoom available', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../../static/glasses/index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '../../static/glasses/style.css'), 'utf8');
+  assert.match(html, /<h1 class="site-brand">/);
+  assert.match(html, /<video[^>]*aria-hidden="true"/);
+  assert.match(html, /id="precise-btn"[^>]*>再看一眼/);
+  assert.match(html, /id="stop-btn"[^>]*>关闭识别/);
+  assert.match(css, /\.phone-screen \.gesture-hint\s*\{[^}]*font-size:\s*16px/s);
+  assert.match(css, /\.phone-screen\s*\{[^}]*touch-action:\s*manipulation/s);
+  assert.doesNotMatch(css, /\.camera-wrap \.gesture-surface\s*\{[^}]*touch-action:\s*none/s);
+});
+
+test('keyboard controls leave native buttons and text entry alone', () => {
+  const h = harness();
+  let prevented = 0;
+  h.onKeyDown({repeat: false, code: 'Space', target: h.node('contact-name'), preventDefault() {prevented++;}});
+  h.onKeyDown({repeat: false, code: 'Space', target: h.node('talk-btn'), preventDefault() {prevented++;}});
+  h.onKeyDown({repeat: false, code: 'Enter', target: h.node('open-camera'), preventDefault() {prevented++;}});
+  assert.equal(prevented, 0);
+  assert.equal(h.microphoneRequests(), 0);
+});
+
+test('precision and stop buttons follow the current recognition state', () => {
+  const h = harness();
+  const precise = h.node('precise-btn');
+  const stop = h.node('stop-btn');
+  h.state.running = true;
+  h.setMode('vision');
+  assert.equal(precise.hidden, false);
+  assert.equal(precise.disabled, false);
+  assert.equal(stop.hidden, false);
+  assert.equal(stop.disabled, false);
+  h.setMode('voice');
+  assert.equal(precise.disabled, true);
+  assert.equal(stop.disabled, false);
+  h.setMode('idle');
+  assert.equal(precise.hidden, true);
+  assert.equal(stop.hidden, true);
+  assert.equal(stop.disabled, true);
+});
+
+test('contact settings trap Tab, close on Escape, and return focus to the opener', () => {
+  const h = harness();
+  const opener = h.node('open-contact-settings');
+  const dialog = h.node('contact-settings');
+  const focusable = ['contact-name','contact-phone','save-contact','clear-contact','close-contact'].map(h.node);
+  dialog.focusables = focusable;
+  opener.focus();
+  h.showContactSettings();
+  assert.equal(h.activeElement(), focusable[0]);
+
+  let prevented = 0;
+  h.node('open-camera').focus();
+  h.onKeyDown({repeat: false, code: 'Tab', shiftKey: false, target: h.node('open-camera'), preventDefault() {prevented++;}});
+  assert.equal(h.activeElement(), focusable[0]);
+  focusable.at(-1).focus();
+  h.onKeyDown({repeat: false, code: 'Tab', shiftKey: false, target: focusable.at(-1), preventDefault() {prevented++;}});
+  assert.equal(h.activeElement(), focusable[0]);
+  h.onKeyDown({repeat: false, code: 'Tab', shiftKey: true, target: focusable[0], preventDefault() {prevented++;}});
+  assert.equal(h.activeElement(), focusable.at(-1));
+  assert.equal(prevented, 3);
+
+  h.onKeyDown({repeat: false, code: 'Escape', target: focusable.at(-1), preventDefault() {prevented++;}});
+  assert.equal(dialog.classList.contains('hidden'), true);
+  assert.equal(h.activeElement(), opener);
+});
 
 test('a cancelled recording decode error cannot stop a newer recording', async () => {
   const h = harness();

@@ -85,6 +85,7 @@
   if (els.startBtn) els.startBtn.addEventListener("click", enterVisionMode);
   const help = Assist.controller(localStorage);
   let helpTimer = null;
+  let dialogReturnFocus = null;
   const openSettingsBtn = document.getElementById("open-settings");
   if (openSettingsBtn) openSettingsBtn.addEventListener("click", () => openSettings(false));
   if (els.gateSettings) els.gateSettings.addEventListener("click", () => openSettings(true));
@@ -282,6 +283,19 @@
     document.body.classList.add(`mode-${nextMode}`);
     if (els.modeBadge) {
       els.modeBadge.textContent = MODE_LABELS[nextMode] || nextMode;
+    }
+    updateAccessibleControls();
+  }
+
+  function updateAccessibleControls() {
+    const idle = state.mode === "idle";
+    if (els.preciseBtn) {
+      els.preciseBtn.hidden = idle;
+      els.preciseBtn.disabled = idle || state.mode !== "vision" || !state.running;
+    }
+    if (els.stopBtn) {
+      els.stopBtn.hidden = idle;
+      els.stopBtn.disabled = idle;
     }
   }
 
@@ -512,6 +526,7 @@
       setMode("idle");
       return false;
     }
+    updateAccessibleControls();
     refreshHighlights();
     startLiveTimer(false);
     await openMic({ announce: false });
@@ -528,7 +543,7 @@
     stopAssist();
     setMode("idle");
     hapticPulse(100);
-    setStatus("已关闭识别", "上滑开始视觉识别。");
+    setStatus("已关闭识别", "点按“开始视觉识别”启动摄像头，也可以上滑。");
     setMicLine("语音待命（上滑开启后可用）", true);
     if (announce) await speak("已关闭识别。");
   }
@@ -585,7 +600,7 @@
       return x > y ? (dx < 0 ? "left" : "right") : (dy < 0 ? "up" : "down");
     };
     const isBlockedControl = (target) => Boolean(target && target.closest &&
-      target.closest("#cancel-task, #reconnect-mic, #open-settings, #contact-help, #open-contact-settings, #resume-help, input, textarea, [role='dialog']"));
+      target.closest("#cancel-task, #reconnect-mic, #open-settings, #contact-help, #open-contact-settings, #resume-help, #talk-btn, #precise-btn, #stop-btn, input, textarea, [role='dialog']"));
     const suppressClick = (gesture) => {
       suppressClickUntil = Date.now() + 400;
       suppressClickTarget = gesture.target;
@@ -731,7 +746,7 @@
       els.gate.removeAttribute("aria-hidden");
     }
     setRiskClass("");
-    setStatus("已关闭识别", "上滑开始视觉识别。");
+    setStatus("已关闭识别", "点按“开始视觉识别”启动摄像头，也可以上滑。");
   }
 
   function startLiveTimer(skipImmediate) {
@@ -978,27 +993,61 @@
 
   function onKeyDown(event) {
     if (event.repeat) return;
-    if (event.code === "Space") {
-      event.preventDefault();
-      if (state.recording) {
-        endTalk(false);
+    const dialog = activeDialog();
+    if (dialog) {
+      if (event.code === "Escape") {
+        event.preventDefault();
+        if (dialog.id === "help-dialog") closeHelp();
+        else if (dialog.id === "contact-settings") closeContactSettings();
+        else closeSettings(false);
         return;
       }
-      if (state.holding) return;
-      ensureAudioContext();
-      state.pressAt = Date.now();
-      beginTalk({ holdToRelease: false });
-    } else if (event.code === "ArrowUp") {
-      event.preventDefault();
-      handleGestureSwipe("up");
-    } else if (event.code === "ArrowDown") {
-      event.preventDefault();
-      handleGestureSwipe("down");
-    } else if (event.code === "Enter") {
-      runPreciseConfirm();
-    } else if (event.code === "Escape") {
+      if (event.code === "Tab") {
+        const focusable = Array.from(dialog.querySelectorAll(
+          'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )).filter((element) => !element.hidden && !(element.closest && element.closest(".hidden")));
+        if (!focusable.length) {
+          event.preventDefault();
+          if (dialog.focus) dialog.focus();
+          return;
+        }
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        const inside = dialog.contains(document.activeElement);
+        if (!inside || (event.shiftKey && document.activeElement === first)) {
+          event.preventDefault();
+          (event.shiftKey ? last : first).focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
+      return;
+    }
+    if (event.code === "Escape") {
       exitToIdle({ announce: true });
     }
+  }
+
+  function activeDialog() {
+    return ["help-dialog", "contact-settings", "settings"]
+      .map((id) => document.getElementById(id))
+      .find((dialog) => dialog && !dialog.hidden && !(dialog.classList && dialog.classList.contains("hidden"))) || null;
+  }
+
+  function rememberDialogOpener(fallbackId) {
+    const active = document.activeElement;
+    const isBody = !active || active === document.body || active === document.documentElement;
+    const isInsideDialog = active && active.closest && active.closest('[role="dialog"]');
+    dialogReturnFocus = !isBody && !isInsideDialog ? active : document.getElementById(fallbackId);
+  }
+
+  function restoreDialogFocus(fallbackId) {
+    let target = dialogReturnFocus;
+    dialogReturnFocus = null;
+    if (target && ((target.closest && target.closest(".hidden")) || target.hidden)) target = null;
+    if (!target && fallbackId) target = document.getElementById(fallbackId);
+    if (target && typeof target.focus === "function") target.focus();
   }
 
   function setMicLine(text, connected) {
@@ -1488,6 +1537,7 @@
 
   function showContactSettings() {
     closeHelp();
+    rememberDialogOpener("open-contact-settings");
     state.helpOpen = true;
     stopLiveTimer();
     stopSpeak();
@@ -1499,12 +1549,22 @@
   }
 
   function closeHelp() {
+    const dialog = document.getElementById("help-dialog");
+    const wasOpen = Boolean(dialog && !dialog.classList.contains("hidden"));
     if (state.helpOpen && (state.recording || state.holding)) endTalk(true);
     clearTimeout(helpTimer);
     help.cancel();
     state.helpOpen = false;
-    document.getElementById("help-dialog").classList.add("hidden");
+    dialog.classList.add("hidden");
     if (state.running && !state.helpPaused) { setMode("vision"); startLiveTimer(true); }
+    if (wasOpen) restoreDialogFocus("contact-help");
+  }
+
+  function closeContactSettings() {
+    const dialog = document.getElementById("contact-settings");
+    if (dialog) dialog.classList.add("hidden");
+    closeHelp();
+    restoreDialogFocus("open-contact-settings");
   }
 
   function requestHelp() {
@@ -1515,6 +1575,7 @@
       speak("先设置一位亲友的电话。");
       return;
     }
+    rememberDialogOpener("contact-help");
     state.helpOpen = true;
     state.taskEpoch += 1;
     state.pendingSpeech = [];
@@ -1569,16 +1630,12 @@
     else beginTalk();
   });
   document.getElementById("open-contact-settings").addEventListener("click", showContactSettings);
-  document.getElementById("close-contact").addEventListener("click", () => {
-    document.getElementById("contact-settings").classList.add("hidden");
-    closeHelp();
-  });
+  document.getElementById("close-contact").addEventListener("click", closeContactSettings);
   document.getElementById("save-contact").addEventListener("click", () => {
     try {
       help.save(document.getElementById("contact-name").value, document.getElementById("contact-phone").value);
       document.getElementById("contact-error").textContent = "";
-      document.getElementById("contact-settings").classList.add("hidden");
-      closeHelp();
+      closeContactSettings();
       speak("亲友设置好了。");
     } catch (error) { document.getElementById("contact-error").textContent = error.message; }
   });
@@ -1597,6 +1654,7 @@
 
   function openSettings(fromGate) {
     if (!els.settings || !els.tokenInput) return;
+    rememberDialogOpener("open-settings");
     if (els.apiInput) els.apiInput.value = "";
     els.tokenInput.value = pageToken();
     els.settings.dataset.fromGate = fromGate ? "1" : "0";
@@ -1607,6 +1665,7 @@
   function closeSettings(saved) {
     if (!els.settings) return;
     els.settings.classList.add("hidden");
+    restoreDialogFocus("open-settings");
     if (saved) speak("设置好了。");
   }
 
@@ -1639,7 +1698,7 @@
   if (reconnectMicBtn) reconnectMicBtn.addEventListener("click", () => openMic({ announce: true }));
   readStoredNotes();
   setMode("idle");
-  setStatus("已关闭识别", "上滑开始视觉识别。");
+  setStatus("已关闭识别", "点按“开始视觉识别”启动摄像头，也可以上滑。");
   if (assignedTask()) {
     enterVisionMode({ announce: false }).then(() => beginAssignedTask());
   }

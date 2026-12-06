@@ -1,8 +1,20 @@
 """Local warning policy; no extra inference or promises of safe passage."""
 import re
 
-HAZARDS = re.compile(r"台阶|楼梯|车辆|汽车|玻璃门|窄通道|包袋|坑洞|障碍|明火|浓烟|积水")
+HAZARD_TERMS = ("台阶", "楼梯", "车辆", "汽车", "玻璃门", "窄通道", "包袋", "坑洞", "障碍", "明火", "浓烟", "积水")
+HAZARD_PATTERN = "|".join(re.escape(term) for term in sorted(HAZARD_TERMS, key=len, reverse=True))
+HAZARDS = re.compile(HAZARD_PATTERN)
+NEGATED_HAZARDS = re.compile(
+    r"(?:没有(?:看到|看见|见到|发现|检测到)?|没(?:有|看到|看见|见到|发现|检测到)|"
+    r"未(?:发现|见|见到|看到|检测到)|无|并无|不存在)"
+    r"\s*(?:任何|明显|可见|具体)?\s*(?:" + HAZARD_PATTERN + r")"
+    r"(?:\s*(?:、|和|及|与)\s*(?:" + HAZARD_PATTERN + r"))*"
+)
 MOVE = re.compile(r"往[左右前后]|稍向[左右]|继续向前|可以.*(?:走|通行)|安全通过|直接前进")
+
+
+def _positive_hazards_text(value):
+    return NEGATED_HAZARDS.sub("", str(value or ""))
 
 
 def apply_risk_alert(parsed):
@@ -11,9 +23,15 @@ def apply_risk_alert(parsed):
     raw = result.get("obstacles") or []
     if not isinstance(raw, list):
         raw = [raw]
-    obstacles = [str(x)[:12] for x in raw if str(x) not in {"无", "没有"}]
+    obstacles = []
+    for item in raw:
+        label = str(item or "").strip()
+        positive_label = _positive_hazards_text(label).strip(" ，,、和及与；;。")
+        if not positive_label or (NEGATED_HAZARDS.search(label) and not HAZARDS.search(positive_label)):
+            continue
+        obstacles.append(positive_label[:12])
     description = "。".join(str(result.get(key) or "") for key in ("scene", "anchor", "speech"))
-    positive = "。".join(part for part in re.split(r"[。！？]", description) if not re.search(r"没有|没看到|未发现|未见|无障碍", part))
+    positive = _positive_hazards_text(description)
     for hazard in HAZARDS.findall(positive):
         if hazard not in obstacles:
             obstacles.append(hazard)
