@@ -43,6 +43,21 @@ DAY_SUMMARY_RE = re.compile(
     r"帮我总结|总结一下|今天怎么样|今天有什么事|刚才有什么事|这一天"
 )
 NEWS_RE = re.compile(r"新闻|大事|热点|头条")
+OBJECT_LOCATION_RE = re.compile(
+    r"^(?:请|帮我|告诉我|帮我看看|我想知道)*"
+    r"(?P<target>[^，。！？?,\s]{1,12}?)(?:放|摆)?(?:在|到)(?:哪里|哪儿|哪边|哪侧|哪)"
+    r"[了呢啊呀吗。！？?]*$"
+)
+
+
+def object_location_target(text: str) -> str:
+    match = OBJECT_LOCATION_RE.fullmatch(str(text or "").strip())
+    if not match:
+        return ""
+    target = match.group("target")
+    if re.search(r"^(?:我|我们|你|他|她|它|这里|现在|下一步|应该)|怎么|往|走|去|多少|什么|天气|新闻", target):
+        return ""
+    return target
 
 
 def is_day_summary(text: str) -> bool:
@@ -109,6 +124,9 @@ def understand_speech(text: str, model_text: str = "") -> dict:
         return _pack(ruled, "rule", "", "")
     if CHAT_RE.search(spoken):
         return _pack("", "rule", "", "")
+    target = object_location_target(spoken)
+    if target:
+        return _pack("find_product", "rule", target, "")
     if not ruled and looks_like_product_request(spoken):
         ruled = "find_product"
     return _pack(ruled, "rule", "", "")

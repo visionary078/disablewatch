@@ -385,7 +385,7 @@ def create_app(
                 previous if kind != "watch" else None,
                 task_spoken,
                 intent_override=override,
-                target_override=(understood.get("target") or "") if override else "",
+                target_override=understood.get("target") or "",
             )
             if topic and active_task:
                 revision = revise_main_task(previous, "")
@@ -730,6 +730,7 @@ def create_app(
                             )
                         ),
                         "summary": understood.get("summary") or "",
+                        "detail": topic,
                         "source": "model" if model_intent else "rule",
                     },
                     "task": {

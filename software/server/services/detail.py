@@ -6,7 +6,7 @@
 import re
 from typing import Any, Dict
 
-from services.utterance import is_answer_question
+from services.utterance import is_answer_question, object_location_target
 
 FAMILIES = (
     ("保质期", re.compile(r"保质期|生产日期|到期|有效期")),
@@ -35,7 +35,7 @@ def detail_topic(text: str) -> str:
     for name, pattern in FAMILIES:
         if pattern.search(spoken):
             return name
-    if is_answer_question(spoken) or NOT_DETAIL.search(spoken):
+    if is_answer_question(spoken) or NOT_DETAIL.search(spoken) or object_location_target(spoken):
         return ""
     if re.search(r"找|买|拿", spoken) and not QUESTION.search(spoken):
         return ""

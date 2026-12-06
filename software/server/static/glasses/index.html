@@ -5,7 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#070b14" />
     <title>看见下一步 · 视觉辅助</title>
-    <link rel="stylesheet" href="./style.css?v=29" />
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./style.css?v=31" />
   </head>
   <body class="phone-site mode-idle">
     <main class="site">
@@ -70,6 +71,7 @@
               <h2 id="settings-title">连接设置</h2>
               <label for="token-input">使用密码（服务器未配置时可留空）</label>
               <input id="token-input" type="password" autocomplete="off" />
+              <button id="replay-guide" class="ghost" type="button">语音操作指南</button>
               <button id="save-settings" type="button">保存</button>
               <button id="close-settings" class="ghost" type="button">关闭</button>
             </div>
@@ -78,7 +80,14 @@
         </div>
       </div>
     </main>
-    <script src="./assist.js?v=29"></script>
-    <script src="./app.js?v=29"></script>
+    <script src="./assist.js?v=29" defer></script>
+    <script src="./shared/voice-guide.js" defer></script>
+    <script src="./app.js?v=33" defer></script>
+    <dialog id="voice-guide" aria-labelledby="voice-guide-title">
+      <h2 id="voice-guide-title">语音操作指南</h2>
+      <p id="guide-words"></p>
+      <button id="read-guide" type="button">朗读指南</button>
+      <form method="dialog"><button type="submit" autofocus>关闭指南</button></form>
+    </dialog>
   </body>
 </html>

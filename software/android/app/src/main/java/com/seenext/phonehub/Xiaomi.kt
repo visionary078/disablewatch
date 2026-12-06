@@ -38,15 +38,19 @@ object Xiaomi {
         return text
     }
 
-    fun look(apiKey: String, jpeg: ByteArray, spoken: String, tofMm: String): String {
+    fun look(apiKey: String, jpeg: ByteArray, spoken: String, tofMm: String, summarize: Boolean = false): String {
         val image = Base64.encodeToString(jpeg, Base64.NO_WRAP)
+        val commandField = if (summarize) {
+            """，"command" 字段写简短指令，例如“寻找可乐”“识别价格”“停止寻找”。闲聊时留空。"""
+        } else ""
+        val commandExample = if (summarize) ",\"command\":\"寻找可乐\"" else ""
         val prompt = """
             你是视障人士身边的助手。看这张照片，结合用户刚才说的话，用中文回答。
             有危险先说危险。不要说米、厘米、毫米或步数，也不要说可以直接前进。
             用户刚才说：$spoken
             距离感觉：${band(tofMm)}
-            只输出一个 JSON，不要 Markdown：
-            {"speech":"一两句短话","risk_level":"low","direction":"左侧|左前方|正前方|右前方|右侧|未确定","main_task":"要找的东西，没有就空着"}
+            只输出一个 JSON，不要 Markdown$commandField
+            {"speech":"一两句短话","risk_level":"low","direction":"左侧|左前方|正前方|右前方|右侧|未确定","main_task":"要找的东西，没有就空着"$commandExample}
         """.trimIndent()
         val payload = JSONObject()
             .put("model", "mimo-v2.6-flash")
@@ -109,6 +113,7 @@ object Xiaomi {
                 "task",
                 JSONObject()
                     .put("decision", "keep")
+                    .put("command", obj.optString("command"))
                     .put("main_task", obj.optString("main_task")),
             )
             .put("sensors", JSONObject().put("camera", false))

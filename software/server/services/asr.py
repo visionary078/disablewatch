@@ -126,7 +126,7 @@ def _transcribe_mimo(
         raise RuntimeError("ASR 服务返回的内容无法读取。") from exc
     text = content.strip() if isinstance(content, str) else str(content or "").strip()
     if not text:
-        raise RuntimeError("ASR 服务返回了空文本。")
+        raise ASRServiceError("asr_no_speech", "未听到语音输入，请重新说话。")
     return text
 
 
@@ -178,7 +178,7 @@ def _transcribe_remote(
         raise RuntimeError("ASR 服务返回的不是合法 JSON。") from exc
     text = str((payload or {}).get("text") or "").strip()
     if not text:
-        raise RuntimeError("ASR 服务返回了空文本。")
+        raise ASRServiceError("asr_no_speech", "未听到语音输入，请重新说话。")
     return text
 
 

@@ -749,3 +749,22 @@ body.risk-low #status {
 .help-controls button[hidden] { display:none; }
 #confirm-help { display:block; text-align:center; text-decoration:none; padding:14px; border-radius:14px; }
 #help-dialog, #contact-settings { z-index:20; }
+
+#voice-guide {
+  width: min(26rem, calc(100% - 2rem));
+  max-height: calc(100% - 2rem);
+  box-sizing: border-box;
+  padding: 1.25rem;
+  border: 2px solid #dec9ff;
+  border-radius: 1rem;
+  background: #241831;
+  color: #fff;
+}
+#voice-guide::backdrop { background: #110c1ad9; }
+#guide-words { margin: .75rem 0; line-height: 1.65; }
+#voice-guide button {
+  width: 100%; min-height: 2.8rem; margin: .3rem 0; padding: .4rem;
+  font: inherit; font-weight: 700; background: #e6d3fd; color: #261334;
+  border: 2px solid #e6d3fd; border-radius: .65rem;
+}
+#voice-guide button:focus-visible { outline: 3px solid white; outline-offset: 2px; }

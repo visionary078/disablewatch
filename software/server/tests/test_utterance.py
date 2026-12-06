@@ -8,7 +8,7 @@ except ImportError:  # pragma: no cover
 from minicpmo_runner import MiniCPMOAccessibilityRunner
 from services.task_memory import TaskMemoryStore
 from services.sensing import band_from_tof_mm, object_found, sensors_for
-from services.utterance import understand_speech
+from services.utterance import object_location_target, understand_speech
 
 if TestClient is not None:
     from server import create_app
@@ -20,6 +20,12 @@ class UtteranceUnderstandingTests(unittest.TestCase):
         self.assertEqual(heard["source"], "rule")
         self.assertEqual(heard["intent"], "find_product")
         self.assertEqual(heard["label"], "找东西")
+
+    def test_location_question_keeps_the_object_as_target(self):
+        heard = understand_speech("告诉我可乐在哪")
+        self.assertEqual((heard["intent"], heard["target"]), ("find_product", "可乐"))
+        self.assertEqual(understand_speech("收银台在哪")["intent"], "find_cashier")
+        self.assertEqual(object_location_target("我在哪"), "")
 
     def test_model_json_overrides_a_misleading_sentence(self):
         heard = understand_speech(
@@ -93,6 +99,28 @@ class UtteranceUnderstandingTests(unittest.TestCase):
 
 @unittest.skipIf(TestClient is None, "未安装 fastapi，跳过接口测试")
 class UtteranceInferTests(unittest.TestCase):
+    def test_location_is_not_a_detail_and_price_keeps_its_own_label(self):
+        runner = MiniCPMOAccessibilityRunner(mock=True)
+        runner.load()
+        client = TestClient(create_app(runner, app_token="secret", task_store=TaskMemoryStore()))
+        for text, expected_intent, expected_detail, target in (
+            ("告诉我可乐在哪", "find_product", "", "可乐"),
+            ("这瓶水多少钱", "read_price", "价格", None),
+        ):
+            with self.subTest(text=text):
+                response = client.post(
+                    "/infer",
+                    files={"image": ("scene.jpg", b"fake-jpeg", "image/jpeg")},
+                    data={"spoken_text": text, "session_id": text, "client": "phone", "mode": "precise"},
+                    headers={"X-App-Token": "secret"},
+                )
+                self.assertEqual(response.status_code, 200)
+                body = response.json()
+                self.assertEqual(body["task"]["intent"], expected_intent)
+                self.assertEqual(body["understanding"]["detail"], expected_detail)
+                if target:
+                    self.assertEqual(body["result"]["target"], target)
+
     def test_infer_uses_model_intent_instead_of_keywords(self):
         runner = MiniCPMOAccessibilityRunner(mock=True)
         runner.load()
@@ -155,7 +183,7 @@ class UtteranceInferTests(unittest.TestCase):
         stopped = client.post(
             "/infer",
             files={"image": ("scene.jpg", b"fake-jpeg", "image/jpeg")},
-            data={"spoken_text": "不找了", "session_id": "cancel", "user_id": "user-cancel", "mode": "precise"},
+            data={"spoken_text": "停止寻找", "session_id": "cancel", "user_id": "user-cancel", "mode": "precise"},
             headers=headers,
         )
         self.assertEqual(stopped.status_code, 200)

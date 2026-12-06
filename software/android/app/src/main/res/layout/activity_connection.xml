@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="#211432" android:fillViewport="true">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:padding="24dp">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="连接设置" android:textSize="26sp" android:textColor="#FFFFFF" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="24dp" android:labelFor="@+id/cloud" android:text="云端地址" />
+        <EditText android:id="@id/cloud" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:inputType="textUri" android:singleLine="true" android:hint="例如 https://example.com" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="16dp" android:labelFor="@+id/token" android:text="业务口令" />
+        <EditText android:id="@id/token" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:inputType="textPassword" android:singleLine="true" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="16dp" android:labelFor="@+id/gateway" android:text="小米密钥（未填写云端地址时使用）" />
+        <EditText android:id="@id/gateway" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:inputType="textPassword" android:singleLine="true" />
+        <Button android:id="@+id/save" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="20dp" android:minHeight="48dp" android:text="保存并返回" />
+        <Button android:id="@+id/cancel" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:text="取消" />
+    </LinearLayout>
+</ScrollView>

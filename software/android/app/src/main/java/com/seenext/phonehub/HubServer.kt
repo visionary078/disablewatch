@@ -33,6 +33,8 @@ class HubServer(
     private var tofAt = 0L
     private var pendingSpoken = ""
     private val sessionId = java.util.UUID.randomUUID().toString()
+    private val webSessionId = java.util.UUID.randomUUID().toString()
+    private var webTask = ""
     private var inflight = 0
     private var speak = true
     private var cameraOn = false
@@ -124,9 +126,10 @@ class HubServer(
             val length = headers["content-length"]?.toIntOrNull() ?: 0
             val response = when {
                 path == "/preview" && !localBrowser -> text(404, "找不到")
-                (path == "/precise" || path == "/transcribe") && !browserWrite -> text(404, "找不到")
+                (path == "/precise" || path == "/transcribe" || path == "/live") && !browserWrite -> text(404, "找不到")
                 length > MAX_BODY_BYTES -> text(413, "请求过大")
                 method == "GET" && path == "/preview" -> preview(headers["if-none-match"])
+                method == "POST" && path == "/live" -> recognizeWeb("live", frameTag = headers["x-seenext-frame"])
                 method == "POST" && path == "/precise" -> precise(readExact(input, length.coerceAtLeast(0)))
                 method == "POST" && path == "/transcribe" -> transcribe(readExact(input, length.coerceAtLeast(0)))
                 else -> route(method, path, readExact(input, length.coerceAtLeast(0)), headers["content-type"].orEmpty())
@@ -148,6 +151,7 @@ class HubServer(
             method == "GET" && path == "/" -> asset("speaker/index.html", "text/html; charset=utf-8")
             method == "GET" && path == "/speaker.js" -> asset("speaker/speaker.js", "text/javascript; charset=utf-8")
             method == "GET" && path == "/speaker.css" -> asset("speaker/speaker.css", "text/css; charset=utf-8")
+            method == "GET" && path == "/voice-guide.js" -> asset("voice-guide.js", "text/javascript; charset=utf-8")
             else -> text(404, "找不到")
         }
     }
@@ -198,7 +202,10 @@ class HubServer(
 
     // Call under lock so the frame, its timestamp and version always agree.
     private fun freshFrame(): ByteArray? =
-        latest?.takeIf { TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - latestAt) <= FRAME_MAX_AGE_MS }
+        latest?.takeIf { frameIsFresh(latestAt) }
+
+    private fun frameIsFresh(capturedAt: Long): Boolean =
+        TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - capturedAt) <= FRAME_MAX_AGE_MS
 
     private fun noFreshFrame() = json(409, """{"error":"还没有新的眼镜画面，请检查连接。"}""")
 
@@ -206,11 +213,14 @@ class HubServer(
         val jpeg = freshFrame() ?: return@synchronized bytesResponse(
             204, "image/jpeg", ByteArray(0), mapOf("Cache-Control" to "no-store"),
         )
-        val tag = "\"$sessionId-$frameVersion\""
+        val tag = frameTag()
         val headers = mapOf("Cache-Control" to "no-store", "ETag" to tag)
         if (ifNoneMatch == tag) bytesResponse(304, "image/jpeg", ByteArray(0), headers)
         else bytesResponse(200, "image/jpeg", jpeg, headers)
     }
+
+    // Call under lock with the frame this tag identifies.
+    private fun frameTag() = "\"$sessionId-$frameVersion\""
 
     private fun precise(body: ByteArray): ByteArray {
         val spoken = try {
@@ -218,15 +228,40 @@ class HubServer(
         } catch (_: Exception) {
             return json(400, """{"error":"没有收到有效的识别请求。"}""")
         }
-        val jpeg = synchronized(lock) {
-            val frame = freshFrame() ?: return noFreshFrame()
-            if (spoken.isEmpty() && inflight > 0) {
-                return json(429, """{"error":"上一段还在识别，请稍后再试。"}""")
-            }
+        return recognizeWeb("precise", spoken)
+    }
+
+    private fun recognizeWeb(useMode: String, spoken: String = "", frameTag: String? = null): ByteArray {
+        val (jpeg, tag, capturedAt) = synchronized(lock) {
+            val fresh = freshFrame()
+            val tag = frameTag()
+            if (useMode == "live" && (fresh == null || tag == frameTag || inflight > 0)) return empty(204)
+            val frame = fresh ?: return noFreshFrame()
+            if (inflight > 0) return json(429, """{"error":"上一段还在识别，请稍后再试。"}""")
             inflight++
-            frame
+            Triple(frame, tag, latestAt)
         }
-        return json(200, infer(jpeg, spoken, "precise") ?: "{}")
+        val result = try {
+            val payload = postInfer(jpeg, spoken, useMode, web = true)
+            if (payload.isBlank()) return json(429, """{"error":"识别服务正忙，请稍后再试。"}""")
+            JSONObject(payload)
+        } catch (_: Exception) {
+            return json(502, """{"error":"识别服务未连接，请再试一次。"}""")
+        } finally {
+            finishInference()
+        }
+        if (useMode == "live" && !frameIsFresh(capturedAt)) return empty(204)
+        if (result.optString("status") == "error") return json(502, """{"error":"识别未成功，请再试一次。"}""")
+        val visual = result.optJSONObject("result")
+        val command = if (spoken.isEmpty()) "" else PhoneCommand.label(result)
+        val response = JSONObject()
+            .put("frame", tag)
+            .put("speech", visual?.optString("speech").orEmpty().ifEmpty { visual?.optString("action").orEmpty() })
+            .put("speak", result.optBoolean("speak", true))
+            .put("risk_level", visual?.optString("risk_level").orEmpty())
+            .put("direction", visual?.optString("direction").orEmpty())
+            .put("command", command)
+        return json(200, response.toString())
     }
 
     private fun transcribe(wav: ByteArray): ByteArray {
@@ -332,31 +367,41 @@ class HubServer(
             onStatus(message)
             return snapshot
         } finally {
-            var follow: Triple<ByteArray, String, String>? = null
-            synchronized(lock) {
-                inflight = (inflight - 1).coerceAtLeast(0)
-                val jpegNow = latest
-                val spokenNow = pendingSpoken
-                if (inflight == 0 && jpegNow != null && spokenNow.isNotEmpty()) {
-                    pendingSpoken = ""
-                    inflight += 1
-                    follow = Triple(jpegNow, spokenNow, "precise")
-                }
-            }
-            val next = follow
-            if (next != null) {
-                thread(name = "hub-infer-follow") { infer(next.first, next.second, next.third) }
-            }
+            finishInference()
         }
     }
 
-    private fun postInfer(jpeg: ByteArray, spoken: String, useMode: String): String {
-        if (cloudBase.startsWith("http")) {
-            return CloudGateway.post(cloudBase, appToken, jpeg, spoken, useMode, currentTofField(), sessionId)
+    private fun finishInference() {
+        val follow = synchronized(lock) {
+            inflight--
+            val frame = latest
+            if (inflight != 0 || frame == null || pendingSpoken.isEmpty()) return
+            (frame to pendingSpoken).also {
+                pendingSpoken = ""
+                inflight++
+            }
         }
-        if (spoken.isEmpty() && useMode != "precise") return ""
-        val question = spoken.ifEmpty { synchronized(lock) { mainTask }.ifEmpty { "请描述眼前的物品。" } }
-        return Xiaomi.look(apiKey, jpeg, question, currentTofField())
+        thread(name = "hub-infer") { infer(follow.first, follow.second, "precise") }
+    }
+
+    private fun postInfer(jpeg: ByteArray, spoken: String, useMode: String, web: Boolean = false): String {
+        if (cloudBase.startsWith("http")) {
+            return CloudGateway.post(
+                cloudBase, appToken, jpeg, spoken, useMode, currentTofField(), if (web) webSessionId else sessionId,
+            )
+        }
+        if (!web && spoken.isEmpty() && useMode != "precise") return ""
+        val question = spoken.ifEmpty {
+            synchronized(lock) { if (web) webTask else mainTask }.ifEmpty { "请描述眼前的物品。" }
+        }
+        val response = Xiaomi.look(apiKey, jpeg, question, currentTofField(), summarize = web && spoken.isNotEmpty())
+        if (web && spoken.isNotEmpty()) {
+            val task = JSONObject(response).optJSONObject("task")
+            synchronized(lock) {
+                webTask = if (task?.optString("command") == "停止寻找") "" else task?.optString("main_task").orEmpty()
+            }
+        }
+        return response
     }
 
     private fun speechJson(): String {
