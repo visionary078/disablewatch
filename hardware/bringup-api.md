@@ -1,5 +1,21 @@
 # 看见下一步 · 摄像头和 ESP32 联调接口
 
+## 新增硬件台与触摸接口（2026-12-06）
+
+真实热点 IP 不一定是下文示例的 192.168.43.1，先核对。新手机应用安装后打开 `http://手机IP:8788/debug/`：预览最新相机画面、ToF 新鲜度、触摸状态和手机语音状态。`GET /frame.jpg` 返回最近 JPEG，`GET /status` 新增 `frame_seq`、`frame_age_ms`、`button_boot_id`、`button_seq`、`button_pressed`、`button_presses`、`button_age_ms`、`button_fresh`、`voice_status`。预览在云端忙时仍更新，不增加模型调用。
+
+C3 使用 `hardware/esp32-c3/tof_touch/tof_touch.ino`，每次状态变化及约 800ms 心跳 `POST /button`：
+
+```json
+{"boot_id":"本次开机随机标识","seq":1,"pressed":true,"presses":1,"event_age_ms":0}
+```
+
+`seq` 每次稳定的按下/松开递增，`presses` 只在按下递增，`event_age_ms` 为最近一次按下经过的毫秒数。首包用作基线；重复心跳不触发语音，乱序包不覆盖新状态，旧事件不启动麦克风。调试时应等心跳在线后再触摸。手机应用点「启用镜腿语音」并授权麦克风，保持应用前台，轻触开始，再触结束；也可由系统语音服务自动结束。返回前台需要重新启用。此版使用手机麦克风和手机安装的系统语音服务，触摸板本身不录音。
+
+电脑可直接运行 `python hardware/debug_hub.py --host 0.0.0.0`，固件接收地址改为电脑局域网 IP；同样支持 `/frame`（原始 JPEG）、`/tof`、`/button`、`/status`、`/frame.jpg` 和 `/debug/`，只调试数据，不调用模型。两个接收端都只应在可信热点内使用。
+
+**接线以更新后的 [wiring-v1.md](wiring-v1.md) 为准；旧版 NCS 接 3V3 的建议已撤回，红板控制脚需核对实物电路。**
+
 手机开热点并打开中转应用后，地址是 `http://192.168.43.1:8788`。摄像头和 ESP32 都连这个热点，各走各的接口。不要把摄像头的信号线接到 ESP32。
 
 应用改过之后要重新安装，旧安装包里没有 `/tof` 和 `/status`。
@@ -74,7 +90,7 @@ Content-Type: application/json
 
 串口 115200。上电后应看到热点是否连上，以及 `POST /tof` 的 HTTP 状态码。`200` 是手机收下了。
 
-I2C：SDA 是 GPIO6，SCL 是 GPIO7，芯片地址 `0x29`。扫不到地址时，先不要改程序，按 `wiring-v1.md` 核对 3V3、LPn、NCS 和地。
+I2C：SDA 是 GPIO6，SCL 是 GPIO7，7 位芯片地址 `0x29`。扫不到时先按更新后的 `wiring-v1.md` 核对模块接口电平、模式配置和启用脚，不直接将控制脚拉到 3V3。
 
 ---
 

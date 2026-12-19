@@ -1,6 +1,7 @@
 package com.seenext.phonehub
 
 import android.content.res.AssetManager
+import android.os.SystemClock
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -25,6 +26,10 @@ class HubServer(
     private val lock = Any()
     private var server: ServerSocket? = null
     private var latest: ByteArray? = null
+    private var frameAt = -1L
+    private var frameSeq = 0L
+    private val buttonState = ButtonState()
+    private val touchControl = TouchControlState()
     private var tofMm = 0
     private var tofAt = 0L
     private var pendingSpoken = ""
@@ -54,7 +59,9 @@ class HubServer(
                 } catch (_: Exception) {
                     break
                 }
-                thread(name = "hub-conn") { handle(client) }
+                thread(name = "hub-conn") {
+                    try { handle(client) } catch (_: Exception) { client.close() }
+                }
             }
         }
     }
@@ -78,8 +85,17 @@ class HubServer(
             val method = request.getOrElse(0) { "" }
             val path = request.getOrElse(1) { "/" }.substringBefore("?")
             val headers = parseHeaders(lines.drop(1))
-            val length = headers["content-length"]?.toIntOrNull() ?: 0
+            val length = headers["content-length"]?.toIntOrNull() ?: if (method == "POST") -1 else 0
+            val limit = if (path == "/frame") MAX_JPEG_BYTES + 16384 else 4096
+            if (length < 0 || length > limit || headers.containsKey("transfer-encoding")) {
+                client.getOutputStream().write(text(if (length > limit) 413 else 400, "正文长度无效，需要 Content-Length"))
+                return
+            }
             val body = if (length > 0) readExact(input, length) else ByteArray(0)
+            if (body.size != length) {
+                client.getOutputStream().write(text(400, "正文不完整"))
+                return
+            }
             val response = route(method, path, body, headers["content-type"].orEmpty())
             BufferedOutputStream(client.getOutputStream()).use { out ->
                 out.write(response)
@@ -92,9 +108,15 @@ class HubServer(
         return when {
             method == "POST" && path == "/frame" -> frame(body, contentType)
             method == "POST" && path == "/tof" -> tof(body)
+            method == "POST" && path == "/button" -> button(body)
+            method == "POST" && path == "/control" -> control(body)
             method == "POST" && path == "/say" -> say(body)
             method == "GET" && path == "/status" -> json(200, statusJson())
             method == "GET" && path == "/speech" -> json(200, speechJson())
+            method == "GET" && path == "/frame.jpg" -> preview()
+            method == "GET" && (path == "/debug" || path == "/debug/") -> asset("debug/index.html", "text/html; charset=utf-8")
+            method == "GET" && path == "/debug/app.js" -> asset("debug/app.js", "text/javascript; charset=utf-8")
+            method == "GET" && path == "/debug/style.css" -> asset("debug/style.css", "text/css; charset=utf-8")
             method == "GET" && path == "/" -> asset("speaker/index.html", "text/html; charset=utf-8")
             method == "GET" && path == "/speaker.js" -> asset("speaker/speaker.js", "text/javascript; charset=utf-8")
             method == "GET" && path == "/speaker.css" -> asset("speaker/speaker.css", "text/css; charset=utf-8")
@@ -106,6 +128,11 @@ class HubServer(
         val jpeg = extractJpeg(body, contentType) ?: return text(400, "需要 JPEG")
         if (jpeg.size > MAX_JPEG_BYTES) return text(400, "图片太大")
         val action = synchronized(lock) {
+            // Debug preview continues receiving frames even while inference is busy.
+            latest = jpeg
+            frameAt = SystemClock.elapsedRealtime()
+            frameSeq += 1
+            if (!touchControl.enabled) return@synchronized FrameRules.STORE
             val spoken = pendingSpoken
             val decision = FrameRules.frameAction(busy, spoken.isNotEmpty(), cameraOn)
             if (decision == FrameRules.DROP) return@synchronized FrameRules.DROP
@@ -126,12 +153,18 @@ class HubServer(
 
     private fun say(body: ByteArray): ByteArray {
         val spoken = try {
-            JSONObject(String(body, StandardCharsets.UTF_8)).optString("spoken_text").trim()
+            JSONObject(String(body, StandardCharsets.UTF_8)).optString("spoken_text").trim().take(500)
         } catch (_: Exception) {
             ""
         }
         if (spoken.isEmpty()) return json(400, """{"error":"没听清"}""")
+        return submitSpoken(spoken)
+    }
+
+    fun submitSpoken(spoken: String): ByteArray {
+        if (spoken.isBlank()) return json(400, """{"error":"没听清"}""")
         val result = synchronized(lock) {
+            if (!touchControl.enabled) return json(409, """{"error":"设备已待机，短按镜腿恢复"}""")
             pendingSpoken = spoken
             val jpeg = latest
             if (jpeg == null) return@synchronized "no-frame"
@@ -148,11 +181,28 @@ class HubServer(
         }
     }
 
+    /** Start one explicit high-quality pass from the newest camera frame. */
+    fun submitPrecise(): ByteArray {
+        val result = synchronized(lock) {
+            if (!touchControl.enabled) return json(409, """{"error":"设备已待机，短按镜腿恢复"}""")
+            val jpeg = latest ?: return@synchronized "no-frame"
+            if (busy) return@synchronized "wait"
+            busy = true
+            thread(name = "hub-infer") { infer(jpeg, "", "precise") }
+            "forward"
+        }
+        return when (result) {
+            "no-frame" -> json(409, """{"error":"还没看到画面"}""")
+            "wait" -> json(202, """{"status":"busy"}""")
+            else -> json(202, """{"status":"forward"}""")
+        }
+    }
+
     private fun tof(body: ByteArray): ByteArray {
         val mm = parseMm(body) ?: return json(400, """{"error":"需要 1 到 8000 的毫米数"}""")
         synchronized(lock) {
             tofMm = mm
-            tofAt = System.currentTimeMillis()
+            tofAt = SystemClock.elapsedRealtime()
         }
         return json(200, """{"status":"ok","mm":$mm}""")
     }
@@ -175,13 +225,15 @@ class HubServer(
     }
 
     private fun currentTofField(): String {
-        val now = System.currentTimeMillis()
+        val now = SystemClock.elapsedRealtime()
         val reading = synchronized(lock) { tofMm to (now - tofAt) }
         return FrameRules.freshTofMm(reading.first, reading.second)
     }
 
     private fun infer(jpeg: ByteArray, spoken: String, useMode: String) {
+        val controlEpoch = synchronized(lock) { touchControl.epoch }
         try {
+            if (!synchronized(lock) { touchControl.enabled }) return
             val payload = postInfer(jpeg, spoken, useMode)
             if (payload.isEmpty()) return
             val root = JSONObject(payload)
@@ -191,6 +243,7 @@ class HubServer(
             val nextSpeech = result?.optString("speech").orEmpty().ifEmpty { result?.optString("action").orEmpty() }
             val nextError = if (root.optString("status") == "error") root.optString("error") else ""
             synchronized(lock) {
+                if (!touchControl.enabled || touchControl.epoch != controlEpoch) return
                 seq += 1
                 speech = nextSpeech
                 decision = task?.optString("decision").orEmpty()
@@ -217,7 +270,7 @@ class HubServer(
                 busy = false
                 val jpegNow = latest
                 val spokenNow = pendingSpoken
-                if (jpegNow != null && spokenNow.isNotEmpty()) {
+                if (touchControl.enabled && jpegNow != null && spokenNow.isNotEmpty()) {
                     pendingSpoken = ""
                     busy = true
                     follow = Triple(jpegNow, spokenNow, "precise")
@@ -288,19 +341,80 @@ class HubServer(
 
     private fun statusJson(): String {
         synchronized(lock) {
-            val age = if (tofAt == 0L) -1L else System.currentTimeMillis() - tofAt
+            val now = SystemClock.elapsedRealtime()
+            val age = if (tofAt == 0L) -1L else now - tofAt
+            val buttonAge = if (buttonState.seenAt < 0) -1L else now - buttonState.seenAt
             val fresh = FrameRules.freshTofMm(tofMm, age)
             return JSONObject()
                 .put("has_frame", latest != null)
                 .put("frame_bytes", latest?.size ?: 0)
+                .put("frame_seq", frameSeq)
+                .put("frame_age_ms", if (frameAt < 0) -1L else now - frameAt)
                 .put("tof_mm", if (tofMm <= 0) JSONObject.NULL else tofMm)
                 .put("tof_fresh", fresh.isNotEmpty())
                 .put("tof_age_ms", age)
                 .put("busy", busy)
                 .put("camera_on", cameraOn)
                 .put("speech", speech)
+                .put("button_boot_id", buttonState.bootId)
+                .put("button_seq", buttonState.seq)
+                .put("button_pressed", buttonState.pressed)
+                .put("button_presses", buttonState.presses)
+                .put("button_age_ms", buttonAge)
+                .put("button_fresh", buttonAge in 0..3000)
+                .put("voice_status", HubVoiceBridge.status)
+                .put("device_enabled", touchControl.enabled)
+                .put("precise_active", touchControl.preciseActive)
+                .put("control_action", touchControl.action)
+                .put("control_seq", touchControl.seq)
                 .toString()
         }
+    }
+
+    private fun preview(): ByteArray {
+        val jpeg = synchronized(lock) { latest }
+        return if (jpeg == null) text(404, "还没收到摄像头画面") else bytesResponse(200, "image/jpeg", jpeg)
+    }
+
+    private fun button(body: ByteArray): ByteArray {
+        val trigger = try {
+            val event = JSONObject(String(body, StandardCharsets.UTF_8))
+            val down = event.get("pressed")
+            require(down is Boolean)
+            fun integer(name: String): Long = event.get(name).toString().toLong()
+            synchronized(lock) {
+                buttonState.accept(event.getString("boot_id"), integer("seq"), down,
+                    integer("presses"), integer("event_age_ms"), SystemClock.elapsedRealtime())
+            }
+        } catch (_: Exception) {
+            return json(400, """{"error":"需要 boot_id、seq、pressed、presses、event_age_ms"}""")
+        }
+        if (trigger) HubVoiceBridge.onPress?.invoke()
+        return json(200, """{"status":"ok"}""")
+    }
+
+    private fun control(body: ByteArray): ByteArray {
+        var preciseStart = false
+        val command = try {
+            val event = JSONObject(String(body, StandardCharsets.UTF_8))
+            val working = event.get("enabled")
+            require(working is Boolean)
+            synchronized(lock) {
+                val action = touchControl.accept(event.getString("boot_id"), event.get("seq").toString().toLong(),
+                    event.getString("action"), working, event.get("event_age_ms").toString().toLong())
+                if (action == "power_off") {
+                    pendingSpoken = ""; cameraOn = false; speech = ""; seq++
+                }
+                if (action == "precise_cancel") pendingSpoken = ""
+                preciseStart = action == "precise_start"
+                action
+            }
+        } catch (_: Exception) {
+            return json(400, """{"error":"无效触摸控制指令"}""")
+        }
+        if (preciseStart) submitPrecise()
+        if (command != null) HubVoiceBridge.onControl?.invoke(command)
+        return json(200, """{"status":"ok"}""")
     }
 
     private fun looksLikeJpeg(body: ByteArray): Boolean {
@@ -377,10 +491,11 @@ class HubServer(
             400 -> "Bad Request"
             404 -> "Not Found"
             409 -> "Conflict"
+            413 -> "Content Too Large"
             429 -> "Too Many Requests"
             else -> "OK"
         }
-        val head = "HTTP/1.1 $code $reason\r\nContent-Type: $contentType\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n"
+        val head = "HTTP/1.1 $code $reason\r\nContent-Type: $contentType\r\nContent-Length: ${body.size}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
         val headBytes = head.toByteArray(StandardCharsets.ISO_8859_1)
         return headBytes + body
     }

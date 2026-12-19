@@ -20,11 +20,13 @@ class HubService : Service() {
         startInForeground("正在等摄像头把画面送来")
         if (hub == null) {
             hub = HubServer(assets, gateway, token, ::startInForeground).also { it.start() }
+            HubVoiceBridge.onSpoken = { spoken -> hub?.submitSpoken(spoken); Unit }
         }
         return START_STICKY
     }
 
     override fun onDestroy() {
+        HubVoiceBridge.onSpoken = null
         hub?.stop()
         hub = null
         super.onDestroy()

@@ -618,6 +618,14 @@
     return Boolean(state.stream && state.stream.getAudioTracks().some((track) => track.readyState === "live"));
   }
 
+  function releaseAudioTracks() {
+    if (!state.stream) return;
+    state.stream.getAudioTracks().forEach((track) => {
+      track.stop();
+      state.stream.removeTrack(track);
+    });
+  }
+
   async function openMic(options) {
     const announce = !options || options.announce !== false;
     if (micTrackLive()) {
@@ -697,6 +705,13 @@
     els.talkBtn.classList.add("recording");
     showListening();
     if (!state.tapToTalk) setStatus("正在录音，请说话", "正在听你说要找什么。");
+    if (window.SpeechRecognition || window.webkitSpeechRecognition) releaseAudioTracks();
+    if (!state.recording || state.holdToken !== token) return;
+    if (startBrowserSpeech()) {
+      setMicLine("正在听", true);
+      if (!state.tapToTalk) setStatus("正在听你说话", "正在听你说要找什么。");
+      return;
+    }
     if (!(await openMic({ announce: true }))) {
       state.recording = false;
       releaseTalkButton();
@@ -821,7 +836,12 @@
       finishTalk(rec._silent ? null : rec._text);
     };
     state.browserRec = rec;
-    rec.start();
+    try {
+      rec.start();
+    } catch (error) {
+      state.browserRec = null;
+      return false;
+    }
     return true;
   }
 

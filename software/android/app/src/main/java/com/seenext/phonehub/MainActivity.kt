@@ -11,6 +11,40 @@ import android.widget.EditText
 import android.widget.TextView
 
 class MainActivity : Activity() {
+    private var touchVoice: TouchVoiceController? = null
+
+    override fun onResume() {
+        super.onResume()
+        touchVoice = TouchVoiceController(this) { findViewById<TextView>(R.id.voice_status).text = it }
+        HubVoiceBridge.onPress = { runOnUiThread { touchVoice?.press() } }
+        HubVoiceBridge.onControl = { action -> runOnUiThread {
+            when (action) {
+                "voice_start" -> touchVoice?.startHold()
+                "voice_stop" -> touchVoice?.endHold()
+                "power_off" -> touchVoice?.setWorking(false)
+                "power_on" -> touchVoice?.setWorking(true)
+                "precise_start" -> touchVoice?.showPrecise("已进入精准识别，正在看最新画面")
+                "precise_cancel" -> touchVoice?.showPrecise("已取消精准识别")
+            }
+        } }
+    }
+
+    override fun onPause() {
+        HubVoiceBridge.onPress = null
+        HubVoiceBridge.onControl = null
+        touchVoice?.close()
+        touchVoice = null
+        super.onPause()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 2) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) touchVoice?.arm()
+            else findViewById<TextView>(R.id.voice_status).text = "未授权麦克风；仍可在调试页查看触摸"
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -19,6 +53,11 @@ class MainActivity : Activity() {
         val token = findViewById<EditText>(R.id.token)
         val toggle = findViewById<Button>(R.id.toggle)
         val status = findViewById<TextView>(R.id.status)
+        findViewById<Button>(R.id.enable_voice).setOnClickListener {
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 2)
+            } else touchVoice?.arm()
+        }
         gateway.setText(prefs.getString(HubService.EXTRA_GATEWAY, "https://watchapi.divesee.com"))
         token.setText(prefs.getString(HubService.EXTRA_TOKEN, ""))
         toggle.setOnClickListener {

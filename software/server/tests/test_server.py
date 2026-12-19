@@ -1,4 +1,8 @@
+import os
 import unittest
+import urllib.error
+from email.message import Message
+from unittest.mock import patch
 
 try:
     from fastapi.testclient import TestClient
@@ -8,6 +12,7 @@ except ImportError:  # pragma: no cover - environment without FastAPI
 from minicpmo_runner import MiniCPMOAccessibilityRunner
 
 if TestClient is not None:
+    import server as server_module
     from server import create_app
 
 
@@ -138,6 +143,52 @@ class ServerMiniProgramTests(unittest.TestCase):
         task = response.json()["task"]
         self.assertEqual(task["session_id"], "glasses-demo")
         self.assertEqual(task["client"], "glasses")
+
+    def test_upstream_proxy_requires_local_token(self):
+        with patch.dict(os.environ, {"UPSTREAM_API_BASE": "http://upstream.invalid"}, clear=False):
+            response = self.client.get("/models")
+        self.assertEqual(response.status_code, 401)
+
+    def test_upstream_proxy_forwards_authorized_request(self):
+        headers = Message()
+        headers["content-type"] = "application/json"
+
+        class FakeResponse:
+            status = 200
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+            def read(self):
+                return b'{"source":"upstream"}'
+
+            @property
+            def headers(self):
+                return headers
+
+        with patch.dict(os.environ, {"UPSTREAM_API_BASE": "http://upstream.invalid"}, clear=False):
+            with patch.object(server_module.urllib.request, "urlopen", return_value=FakeResponse()) as opened:
+                response = self.client.get("/models", headers={"X-App-Token": "secret"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"source": "upstream"})
+        self.assertEqual(opened.call_args.args[0].full_url, "http://upstream.invalid/models")
+        self.assertEqual(opened.call_args.args[0].get_header("X-app-token"), "secret")
+
+    def test_upstream_proxy_maps_network_failure_to_502(self):
+        with patch.dict(os.environ, {"UPSTREAM_API_BASE": "http://upstream.invalid"}, clear=False):
+            with patch.object(server_module.urllib.request, "urlopen", side_effect=urllib.error.URLError("offline")):
+                response = self.client.get("/models", headers={"X-App-Token": "secret"})
+        self.assertEqual(response.status_code, 502)
+        self.assertIn("暂时不可用", response.json()["detail"])
+
+    def test_upstream_proxy_rejects_declared_oversize_body(self):
+        too_large = str(server_module.DEFAULT_MAX_PROXY_BYTES + 1)
+        with patch.dict(os.environ, {"UPSTREAM_API_BASE": "http://upstream.invalid"}, clear=False):
+            response = self.client.get("/models", headers={"X-App-Token": "secret", "Content-Length": too_large})
+        self.assertEqual(response.status_code, 413)
 
 
 if __name__ == "__main__":

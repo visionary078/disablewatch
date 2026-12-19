@@ -3,12 +3,14 @@ import asyncio
 import ipaddress
 import os
 import tempfile
+import urllib.error
+import urllib.request
 from collections import defaultdict
 from typing import Dict, Optional
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from minicpmo_runner import (
@@ -44,6 +46,7 @@ from services.utterance import TASK_INTENTS, understand_speech
 ALLOWED_IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
 DEFAULT_MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 DEFAULT_MAX_ASR_BYTES = 10 * 1024 * 1024
+DEFAULT_MAX_PROXY_BYTES = DEFAULT_MAX_UPLOAD_BYTES + 512 * 1024
 INFER_LOCKS: Dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 ASR_LOCKS: Dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 LIVE_LAST: Dict[str, Dict[str, str]] = {}
@@ -66,6 +69,54 @@ def _device_key(token_id: str, session_id: str) -> str:
     return f"{token_id}:{session_id}"
 
 
+_UPSTREAM_PATHS = {
+    "/infer",
+    "/tts",
+    "/highlights",
+    "/models",
+    "/journal/remember",
+    "/journal/ask",
+    "/journal/act",
+}
+
+
+async def _proxy_upstream(request: Request, upstream: str) -> Response:
+    content_length = request.headers.get("content-length", "")
+    declared = int(content_length) if content_length.isdigit() else 0
+    if declared > DEFAULT_MAX_PROXY_BYTES:
+        return JSONResponse({"detail": "请求体过大"}, status_code=413)
+    body = await request.body()
+    if len(body) > DEFAULT_MAX_PROXY_BYTES:
+        return JSONResponse({"detail": "请求体过大"}, status_code=413)
+    url = f"{upstream}{request.url.path}"
+    if request.url.query:
+        url = f"{url}?{request.url.query}"
+    headers = {}
+    for key in ("content-type", "x-app-token", "authorization", "accept"):
+        value = request.headers.get(key)
+        if value:
+            headers[key] = value
+    payload = None if request.method in {"GET", "HEAD"} else body
+
+    def send() -> tuple:
+        outgoing = urllib.request.Request(url, data=payload, headers=headers, method=request.method)
+        try:
+            with urllib.request.urlopen(outgoing, timeout=130) as response:
+                media = response.headers.get_content_type()
+                return response.status, response.read(), media
+        except urllib.error.HTTPError as exc:
+            media = exc.headers.get_content_type() if exc.headers else "application/json"
+            return exc.code, exc.read(), media
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise RuntimeError("上游 API 暂时不可用") from exc
+
+    try:
+        status, content, media = await asyncio.to_thread(send)
+    except RuntimeError as exc:
+        return JSONResponse({"detail": str(exc)}, status_code=502)
+    return Response(content=content, status_code=status, media_type=media or "application/json")
+
+
 def create_app(
     runner: MiniCPMOAccessibilityRunner,
     app_token: str = "",
@@ -81,6 +132,20 @@ def create_app(
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @app.middleware("http")
+    async def proxy_upstream(request: Request, call_next):
+        upstream = os.getenv("UPSTREAM_API_BASE", "").strip().rstrip("/")
+        if upstream and request.url.path in _UPSTREAM_PATHS and request.method != "OPTIONS":
+            if required_token:
+                incoming = _header_token(
+                    request.headers.get("x-app-token", ""),
+                    request.headers.get("authorization", ""),
+                )
+                if incoming != required_token:
+                    return JSONResponse({"detail": "业务口令无效"}, status_code=401)
+            return await _proxy_upstream(request, upstream)
+        return await call_next(request)
     required_token = (app_token or os.getenv("APP_TOKEN", "")).strip()
     upload_limit = int(os.getenv("MAX_UPLOAD_BYTES", max_upload_bytes))
     asr_limit = int(os.getenv("MAX_ASR_BYTES", DEFAULT_MAX_ASR_BYTES))

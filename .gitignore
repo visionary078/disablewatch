@@ -15,6 +15,10 @@ software/android/.gradle/
 software/android/build/
 software/android/app/build/
 software/android/local.properties
+hardware/esp32-c3/touch_control/.pio/
+hardware/esp32-c3/touch_control/include/secrets.h
+hardware/esp32-c3/tof_usb/.pio/
+hardware/tests/.device-backups/
 
 software/server/static/glasses/look/*.jpg
 hardware/look-desktop.png

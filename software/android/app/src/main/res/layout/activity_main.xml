@@ -39,6 +39,18 @@
         android:layout_marginTop="16dp"
         android:text="开始接收" />
 
+    <Button
+        android:id="@+id/enable_voice"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="启用镜腿语音（手机麦克风）" />
+
+    <TextView
+        android:id="@+id/voice_status"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="未启用手机麦克风。硬件调试页：手机地址:8788/debug/" />
+
     <TextView
         android:id="@+id/status"
         android:layout_width="match_parent"
